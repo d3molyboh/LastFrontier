@@ -156,7 +156,7 @@ func _take_moments(sim: RefCounted) -> void:
 
 func _preview(cell: Vector2i) -> void:
 	main.ui_state["build_preview"] = {"cell": cell, "ok": main.sim.can_build(cell)["ok"],
-		"range": main.balance["crossbow"]["levels"][0]["range"]}
+		"range": main.balance["towers"]["crossbow"]["levels"][0]["range"]}
 
 
 # Бой стоит, пока кадр не нарисован и не сохранён.

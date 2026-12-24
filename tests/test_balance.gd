@@ -11,7 +11,7 @@ func test_wave_totals() -> void:
 	var count: int = 0
 	var gold: int = 0
 	var xp: int = 0
-	for wave: Dictionary in balance["waves"]:
+	for wave: Dictionary in balance["missions"]["gates"]["waves"]:
 		for spawn in BattleSim.build_schedule(wave):
 			count += 1
 			gold += balance["enemies"][spawn["type"]]["gold"]
@@ -22,10 +22,10 @@ func test_wave_totals() -> void:
 
 
 func test_integer_fields() -> void:
-	assert_eq(typeof(balance["start_gold"]), TYPE_INT)
+	assert_eq(typeof(balance["missions"]["gates"]["start_gold"]), TYPE_INT)
 	assert_eq(typeof(balance["enemies"]["knight"]["hp"]), TYPE_INT)
-	assert_eq(typeof(balance["crossbow"]["levels"][0]["cost"]), TYPE_INT)
-	assert_eq(typeof(balance["map"]["road"][0][0]), TYPE_INT)
+	assert_eq(typeof(balance["towers"]["crossbow"]["levels"][0]["cost"]), TYPE_INT)
+	assert_eq(typeof(balance["missions"]["gates"]["map"]["roads"][0][0][0]), TYPE_INT)
 
 
 func test_progression_base() -> void:

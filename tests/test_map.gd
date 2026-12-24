@@ -3,7 +3,7 @@ extends "res://tests/test_case.gd"
 const Balance = preload("res://sim/balance.gd")
 const BattleMap = preload("res://sim/battle_map.gd")
 
-var map: BattleMap = BattleMap.new(Balance.load_balance()["map"])
+var map: BattleMap = BattleMap.new(Balance.load_balance()["missions"]["gates"]["map"])
 
 
 func test_road_length() -> void:

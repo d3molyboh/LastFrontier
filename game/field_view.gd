@@ -145,7 +145,7 @@ func _draw_highlights(map: RefCounted, iso: RefCounted) -> void:
 	for tower: RefCounted in main.sim.towers:
 		if tower.id != selected:
 			continue
-		var reach: float = main.balance["crossbow"]["levels"][tower.level - 1]["range"]
+		var reach: float = main.balance["towers"]["crossbow"]["levels"][tower.level - 1]["range"]
 		_draw_range(iso, Vector2(tower.cell), reach, Color("f2e9d8"))
 		var d: PackedVector2Array = iso.diamond(Vector2(tower.cell), 0.48)
 		d.append(d[0])

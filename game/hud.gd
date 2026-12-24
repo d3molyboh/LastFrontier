@@ -234,7 +234,7 @@ func _process(_delta: float) -> void:
 	if main == null or main.sim == null:
 		return
 	var sim: RefCounted = main.sim
-	var total: int = main.balance["waves"].size()
+	var total: int = main.sim.mission["waves"].size()
 	gate_label.text = "Ворота %d/%d" % [sim.gate_hp, sim.gate_max_hp]
 	var hp: int = ceili(sim.hero.hp)
 	hero_label.text = "Страж %d/%d" % [hp, int(sim.hero.max_hp)] if sim.hero.alive else "Страж пал"
@@ -277,7 +277,7 @@ func _fill_wave(index: int) -> void:
 		wave_list.remove_child(child)
 		child.queue_free()
 	var counts: Dictionary = {}
-	for spawn: Dictionary in BattleSim.build_schedule(main.balance["waves"][index]):
+	for spawn: Dictionary in BattleSim.build_schedule(main.sim.mission["waves"][index]):
 		counts[spawn["type"]] = counts.get(spawn["type"], 0) + 1
 	for type: String in counts:
 		var row := HBoxContainer.new()

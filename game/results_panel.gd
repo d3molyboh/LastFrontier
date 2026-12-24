@@ -2,6 +2,7 @@
 # Только показывает запись из ProfileStore: ничего не начисляет и не пишет.
 extends Control
 
+signal map_requested
 signal replay_requested
 
 const UiTheme = preload("res://game/ui_theme.gd")
@@ -218,7 +219,7 @@ func _fill(record: Dictionary) -> void:
 	outcome_label.text = {"victory": "Страж выстоял", "hero_dead": "Ворота удержаны башнями",
 		"defeat": "Ворота разрушены"}[kind]
 
-	gate_label.text = "Ворота %d/%d" % [record.get("gate_hp", 0), main.balance["gate_hp"]]
+	gate_label.text = "Ворота %d/%d" % [record.get("gate_hp", 0), main.sim.gate_max_hp]
 	var seconds: int = int(record.get("duration", 0.0))
 	duration_label.text = "Длительность %d:%02d" % [seconds / 60, seconds % 60]
 	kills_label.text = "Убито %d из %d" % [record.get("kills", 0), _total_enemies()]
@@ -256,7 +257,7 @@ func _fill(record: Dictionary) -> void:
 
 func _total_enemies() -> int:
 	var total: int = 0
-	for wave: Dictionary in main.balance["waves"]:
+	for wave: Dictionary in main.sim.mission["waves"]:
 		total += int(wave["pattern"].size() * wave["repeats"])
 	return total
 

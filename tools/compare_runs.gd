@@ -1,6 +1,7 @@
 # Сравнение тактик в симуляции.
 # godot --headless --path . -s tools/compare_runs.gd -- [--level=1] [--layout=имя|all]
-#   [--strategy=имя|all] [--set=путь=число ...] [--verbose]
+#   [--strategy=имя|all] [--mission=id] [--items=a,b] [--set=путь=число ...] [--verbose]
+# Расстановки и посты составлены для gates.
 extends SceneTree
 
 const Balance = preload("res://sim/balance.gd")
@@ -20,6 +21,8 @@ func _run(args: PackedStringArray) -> int:
 	var layout_name: String = "all"
 	var strategy_name: String = "all"
 	var verbose: bool = false
+	var mission_id: String = "gates"
+	var items: PackedStringArray = []
 	var balance: Dictionary = Balance.load_balance()
 	for arg in args:
 		var parts: PackedStringArray = arg.split("=", true, 1)
@@ -33,6 +36,10 @@ func _run(args: PackedStringArray) -> int:
 				layout_name = value
 			"--strategy":
 				strategy_name = value
+			"--mission":
+				mission_id = value
+			"--items":
+				items = value.split(",", false)
 			"--verbose":
 				verbose = true
 			"--set":
@@ -49,12 +56,20 @@ func _run(args: PackedStringArray) -> int:
 		if not name in Strategies.STRATEGIES:
 			return _error("Нет тактики: %s" % name)
 
+	if not balance["missions"].has(mission_id):
+		return _error("Нет миссии: %s" % mission_id)
+	for item: String in items:
+		if not balance["items"].has(item):
+			return _error("Нет предмета: %s" % item)
+
 	print("Уровень стража: %d" % level)
+	if mission_id != "gates" or not items.is_empty():
+		print("Миссия: %s, предметы: %s" % [mission_id, ",".join(items)])
 	print(ROW % ["layout", "tactic", "result", "gate", "hero", "hp", "xp/got", "time", "kills",
 		"min hp по волнам"])
 	for layout: String in layouts:
 		for strategy: String in strategies:
-			var run: Dictionary = _battle(balance, level, layout, strategy)
+			var run: Dictionary = _battle(balance, level, layout, strategy, mission_id, items)
 			if run.is_empty():
 				return _error("Бой не закончился: %s %s" % [layout, strategy])
 			var fate: String = "жив" if run["hero_alive"] else "пал в%d" % run["death_wave"]
@@ -68,11 +83,12 @@ func _run(args: PackedStringArray) -> int:
 	return 0
 
 
-func _battle(balance: Dictionary, level: int, layout: String, strategy: String) -> Dictionary:
-	var sim := BattleSim.new(balance, level, "compare")
+func _battle(balance: Dictionary, level: int, layout: String, strategy: String,
+		mission_id: String, items: PackedStringArray) -> Dictionary:
+	var sim := BattleSim.new(balance, level, "compare", mission_id, Array(items))
 	var player := Strategies.new(strategy, layout)
 	var min_hp: Array = []
-	min_hp.resize(balance["waves"].size())
+	min_hp.resize(sim.mission["waves"].size())
 	var death_wave: int = 0
 	player.tick(sim)
 	sim.start_wave()
@@ -101,7 +117,7 @@ func _battle(balance: Dictionary, level: int, layout: String, strategy: String) 
 	return {}
 
 
-# "enemies.knight.dps=12"; элементы массивов — по номеру: crossbow.levels.0.damage=10.
+# "enemies.knight.dps=12"; элементы массивов — по номеру: towers.crossbow.levels.0.damage=10.
 func _override(balance: Dictionary, spec: String) -> bool:
 	var parts: PackedStringArray = spec.split("=")
 	if parts.size() != 2 or not parts[1].is_valid_float():

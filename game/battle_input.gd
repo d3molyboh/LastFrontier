@@ -248,7 +248,7 @@ func tower_rect(cell: Vector2i) -> Rect2:
 func _set_preview(pos: Vector2, touch: bool) -> void:
 	preview_from_touch = touch
 	main.ui_state["build_preview"] = {"cell": main.iso.cell_at(pos), "ok": false,
-		"range": main.balance["crossbow"]["levels"][0]["range"]}
+		"range": main.balance["towers"]["crossbow"]["levels"][0]["range"]}
 	_refresh_preview()
 
 
@@ -260,7 +260,7 @@ func _refresh_preview() -> void:
 
 
 func _build_cost() -> int:
-	return int(main.balance["crossbow"]["levels"][0]["cost"])
+	return int(main.balance["towers"]["crossbow"]["levels"][0]["cost"])
 
 
 func _process(delta: float) -> void:

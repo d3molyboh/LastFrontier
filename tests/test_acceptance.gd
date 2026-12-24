@@ -57,7 +57,7 @@ func _level2_profile() -> String:
 # Последняя волна с одним пехотинцем. Вместе с его 2 XP награда ровно 30.
 func _final_sim(level: int, attempt_id: String) -> BattleSim:
 	var sim := BattleSim.new(_balance, level, attempt_id)
-	sim.wave_index = _balance["waves"].size() - 1
+	sim.wave_index = _balance["missions"]["gates"]["waves"].size() - 1
 	sim.phase = "wave"
 	sim.spawn_enemy("infantry", 5.0)
 	sim.mission_xp = 28

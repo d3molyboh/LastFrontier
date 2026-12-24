@@ -19,3 +19,15 @@ static func zero_reason(result: String, hero_alive: bool) -> String:
 	if result == "victory" and not hero_alive:
 		return "hero_dead"
 	return ""
+
+
+# Дополнительная цель миссии; без цели и без победы — false.
+static func goal_met(goal: Variant, result: String, gate_hp: int, towers_lost: int) -> bool:
+	if goal == null or result != "victory":
+		return false
+	match goal["type"]:
+		"gate_hp":
+			return gate_hp >= int(goal["min"])
+		"no_tower_lost":
+			return towers_lost == 0
+	return false

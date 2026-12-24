@@ -252,7 +252,7 @@ func _clear_wave(sim: BattleSim) -> void:
 # Последняя волна, на поле один враг.
 func _final_sim() -> BattleSim:
 	var sim := _sim()
-	sim.wave_index = balance["waves"].size() - 1
+	sim.wave_index = balance["missions"]["gates"]["waves"].size() - 1
 	sim.phase = "wave"
 	sim.spawn_enemy("infantry", 5.0)
 	return sim

@@ -59,21 +59,27 @@ func tick(sim: RefCounted) -> void:
 
 
 # Покупает по порядку всё, на что хватает золота.
+# Расстановки составлены для gates: на других картах негодные клетки пропускаются.
 func _shop(sim: RefCounted) -> void:
 	for item: Variant in LAYOUTS[layout]:
 		if item is Vector2i:
-			if _tower_at(sim, item) == null and not sim.build(item)["ok"]:
+			if not _try_build(sim, item):
 				return
-		else:
+		elif int(item) <= sim.towers.size():
 			var tower: RefCounted = sim.towers[int(item) - 1]
 			if tower.level < 2 and not sim.upgrade(tower.id)["ok"]:
 				return
 	for cell in RESERVE:
-		if _tower_at(sim, cell) == null and not sim.build(cell)["ok"]:
+		if not _try_build(sim, cell):
 			return
 		var tower: RefCounted = _tower_at(sim, cell)
-		if tower.level < 2 and not sim.upgrade(tower.id)["ok"]:
+		if tower != null and tower.level < 2 and not sim.upgrade(tower.id)["ok"]:
 			return
+
+
+# false — не хватает золота: дальше по списку не идём.
+func _try_build(sim: RefCounted, cell: Vector2i) -> bool:
+	return _tower_at(sim, cell) != null or sim.build(cell)["reason"] != "no_gold"
 
 
 func _stand(sim: RefCounted) -> void:
@@ -145,7 +151,7 @@ func _go(sim: RefCounted, cell: Vector2i) -> void:
 func _link_here(sim: RefCounted) -> void:
 	if sim.hero.moving or sim.link_active:
 		return
-	var radius: float = sim.balance["hero"]["link_radius"]
+	var radius: float = sim.stats["link_radius"]
 	for tower: RefCounted in sim.towers:
 		if sim.hero.pos.distance_to(Vector2(tower.cell)) <= radius + EPS:
 			sim.link(tower.id)
@@ -183,7 +189,7 @@ func _road_dist(sim: RefCounted, cell: Vector2i) -> float:
 # Клетка дороги на горизонтальном участке row под огнём башен: сначала со связью,
 # затем где больше башен, затем ближе к башне, затем раньше по пути.
 func _post(sim: RefCounted, row: int, fallback: Vector2i) -> Vector2i:
-	var link_radius: float = sim.balance["hero"]["link_radius"]
+	var link_radius: float = sim.stats["link_radius"]
 	var best: Vector2i = fallback
 	var best_score: float = 0.0
 	for step in range(int(sim.map.road_length)):
@@ -195,7 +201,7 @@ func _post(sim: RefCounted, row: int, fallback: Vector2i) -> Vector2i:
 		var nearest: float = INF
 		for tower: RefCounted in sim.towers:
 			var distance: float = Vector2(cell).distance_to(Vector2(tower.cell))
-			if distance <= float(sim.balance["crossbow"]["levels"][tower.level - 1]["range"]):
+			if distance <= float(sim.tower_stats(tower)["range"]):
 				cover += 1
 				nearest = minf(nearest, distance)
 				if distance <= link_radius + EPS:
@@ -227,7 +233,7 @@ func _retreat_cell(sim: RefCounted) -> Vector2i:
 		return _goal
 	var best: Vector2i = YARD_CELL
 	var best_length: float = INF
-	var radius: float = sim.balance["hero"]["link_radius"]
+	var radius: float = sim.stats["link_radius"]
 	for y in range(sim.map.height):
 		for x in range(sim.map.width):
 			var cell := Vector2i(x, y)
@@ -246,11 +252,9 @@ func _retreat_cell(sim: RefCounted) -> Vector2i:
 func _is_safe(sim: RefCounted, cell: Vector2i) -> bool:
 	if not sim.map.is_walkable(cell):
 		return false
-	var points: Array[Vector2i] = sim.map.road_points
-	for i in range(points.size() - 1):
-		var closest: Vector2 = Geometry2D.get_closest_point_to_segment(
-			Vector2(cell), Vector2(points[i]), Vector2(points[i + 1]))
-		if closest.distance_to(Vector2(cell)) <= float(sim.balance["hero"]["melee_radius"]) + EPS:
+	for lane in range(sim.map.lane_count()):
+		var closest: Vector2 = sim.map.nearest_on_lane(Vector2(cell), lane)["pos"]
+		if closest.distance_to(Vector2(cell)) <= float(sim.stats["melee_radius"]) + EPS:
 			return false
 	return true
 
@@ -260,7 +264,9 @@ func _is_safe(sim: RefCounted, cell: Vector2i) -> bool:
 func _leaker(sim: RefCounted) -> RefCounted:
 	var order: Array = sim.enemies.duplicate()
 	order.sort_custom(func(a: RefCounted, b: RefCounted) -> bool:
-		return a.dist > b.dist if a.dist != b.dist else a.id < b.id)
+		var left_a: float = sim.map.lane_length(a.lane) - a.dist
+		var left_b: float = sim.map.lane_length(b.lane) - b.dist
+		return left_a < left_b if left_a != left_b else a.id < b.id)
 	var busy: Dictionary = {}
 	for enemy: RefCounted in order:
 		var data: Dictionary = sim.balance["enemies"][enemy.type]
@@ -268,10 +274,10 @@ func _leaker(sim: RefCounted) -> RefCounted:
 		var left: float = enemy.hp
 		var t: float = 0.0
 		var dist: float = enemy.dist
-		while left > EPS and dist < sim.map.road_length:
-			var pos: Vector2 = sim.map.pos_at(dist)
+		while left > EPS and dist < sim.map.lane_length(enemy.lane):
+			var pos: Vector2 = sim.map.pos_at(dist, enemy.lane)
 			for tower: RefCounted in sim.towers:
-				var level: Dictionary = sim.balance["crossbow"]["levels"][tower.level - 1]
+				var level: Dictionary = sim.tower_stats(tower)
 				if busy.get(tower.id, 0.0) > t or pos.distance_to(Vector2(tower.cell)) > float(level["range"]):
 					continue
 				var dps: float = maxf(1.0, level["damage"] - data["armor"]) * level["rate"]
@@ -287,16 +293,16 @@ func _leaker(sim: RefCounted) -> RefCounted:
 # Клетка дороги впереди врага, куда страж успеет: где больше башен, затем раньше по пути.
 func _intercept_cell(sim: RefCounted, enemy: RefCounted) -> Vector2i:
 	var speed: float = sim.balance["enemies"][enemy.type]["speed"]
-	var hero_speed: float = sim.balance["hero"]["speed"]
+	var hero_speed: float = sim.stats["speed"]
 	var best: Vector2i = HOLD_CELL
 	var best_cover: int = -1
-	for step in range(ceili(enemy.dist), int(sim.map.road_length)):
-		var cell := Vector2i(sim.map.pos_at(step).round())
+	for step in range(ceili(enemy.dist), int(sim.map.lane_length(enemy.lane))):
+		var cell := Vector2i(sim.map.pos_at(step, enemy.lane).round())
 		if _path_length(sim, cell) / hero_speed > (step - enemy.dist) / speed:
 			continue
 		var cover: int = 0
 		for tower: RefCounted in sim.towers:
-			var reach: float = sim.balance["crossbow"]["levels"][tower.level - 1]["range"]
+			var reach: float = sim.tower_stats(tower)["range"]
 			if Vector2(cell).distance_to(Vector2(tower.cell)) <= reach:
 				cover += 1
 		if cover > best_cover:

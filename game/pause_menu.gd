@@ -1,6 +1,8 @@
 # Пауза: продолжить, начать заново (с подтверждением), последний итог.
 extends Control
 
+signal map_requested
+
 const UiTheme = preload("res://game/ui_theme.gd")
 
 var main: Node

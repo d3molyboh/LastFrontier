@@ -2,6 +2,8 @@
 extends Node2D
 
 signal battle_restarted
+# Вернуться на карту главы (слушает app.gd).
+signal exit_requested
 signal sim_event(event: Dictionary)
 # Перед каждым шагом боя (нужно отладочному прогону).
 signal sim_stepping
@@ -22,6 +24,9 @@ const ResultsPanel = preload("res://game/results_panel.gd")
 const DEFAULT_PROFILE := "user://profile.json"
 
 var profile_path: String = ""
+# Задаются до add_child: миссия, предметы и общий профиль приложения.
+var mission_id: String = "gates"
+var items: Array[String] = []
 var balance: Dictionary
 var store: ProfileStore
 var sim: BattleSim
@@ -57,8 +62,12 @@ func _ready() -> void:
 	if profile_path == "":
 		profile_path = args.get("profile", DEFAULT_PROFILE)
 	balance = Balance.load_balance()
-	store = ProfileStore.new(profile_path, balance)
-	store.load_profile()
+	mission_id = args.get("mission", mission_id)
+	if args.has("items"):
+		items.assign(args["items"].split(",", false))
+	if store == null:
+		store = ProfileStore.new(profile_path, balance)
+		store.load_profile()
 	_assemble()
 	restart()
 	get_viewport().size_changed.connect(_relayout)
@@ -94,10 +103,12 @@ func _assemble() -> void:
 	for part: Node in [field_view, units_view, hud, battle_input, tower_panel, pause_menu, results_panel]:
 		part.call("setup", self)
 	results_panel.replay_requested.connect(restart)
+	results_panel.map_requested.connect(exit_requested.emit)
+	pause_menu.map_requested.connect(exit_requested.emit)
 
 
 func restart() -> void:
-	sim = BattleSim.new(balance, store.level, store.new_attempt_id())
+	sim = BattleSim.new(balance, store.level, store.new_attempt_id(), mission_id, items)
 	_accumulator = 0.0
 	_committed = false
 	ui_state["build_preview"] = {}

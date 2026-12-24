@@ -112,7 +112,7 @@ func test_target_is_furthest_then_lowest_id() -> void:
 
 func test_range_border() -> void:
 	for level: int in [1, 2]:
-		var reach: float = balance["crossbow"]["levels"][level - 1]["range"]
+		var reach: float = balance["towers"]["crossbow"]["levels"][level - 1]["range"]
 		for extra: float in [0.0, 0.01]:
 			var sim := _sim()
 			var tower := _build(sim, Vector2i(6, 4), level)

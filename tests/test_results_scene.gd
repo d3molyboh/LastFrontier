@@ -60,7 +60,7 @@ func _drop(main: Node) -> void:
 # Победа с заданным накопленным опытом; страж по желанию гибнет.
 func _win(main: Node, mission_xp: int, hero_dies: bool = false) -> void:
 	var sim: RefCounted = main.sim
-	sim.wave_index = main.balance["waves"].size() - 1
+	sim.wave_index = main.sim.mission["waves"].size() - 1
 	sim.spawn_queue.clear()
 	sim.mission_xp = mission_xp
 	var queue: Array = [Helpers.hit("hero", 0, 100000.0)] if hero_dies else []

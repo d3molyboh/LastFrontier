@@ -176,7 +176,7 @@ func _place() -> void:
 
 
 func _fill_build() -> void:
-	var cost: int = int(main.balance["crossbow"]["levels"][0]["cost"])
+	var cost: int = int(main.balance["towers"]["crossbow"]["levels"][0]["cost"])
 	var missing: int = cost - int(main.sim.gold)
 	var text: String = "Арбалет · %d" % cost
 	if missing > 0:
@@ -195,7 +195,7 @@ func _fill_mode() -> void:
 		mode_label.add_theme_color_override("font_color", UiTheme.TEXT)
 		return
 	var result: Dictionary = main.sim.can_build(preview["cell"])
-	var cost: int = int(main.balance["crossbow"]["levels"][0]["cost"])
+	var cost: int = int(main.balance["towers"]["crossbow"]["levels"][0]["cost"])
 	confirm_button.disabled = not result["ok"]
 	if result["ok"]:
 		mode_label.text = "Можно строить · цена %d · дальность %s" % [cost, _number(preview["range"])]
@@ -218,9 +218,10 @@ func _stat(title: String, now: Dictionary, next: Dictionary, key: String) -> Str
 
 func _fill_card(tower: RefCounted) -> void:
 	var sim: RefCounted = main.sim
-	var levels: Array = main.balance["crossbow"]["levels"]
+	var levels: Array = main.balance["towers"]["crossbow"]["levels"]
 	var now: Dictionary = levels[tower.level - 1]
-	var next: Dictionary = levels[tower.level] if tower.level < levels.size() else {}
+	var max_level: int = main.sim.mission["max_level"]
+	var next: Dictionary = levels[tower.level] if tower.level < max_level else {}
 	card_title.text = "Арбалет · уровень %s" % ROMAN[tower.level - 1]
 	if not next.is_empty():
 		card_title.text += " → %s · цена %d" % [ROMAN[tower.level], next["cost"]]

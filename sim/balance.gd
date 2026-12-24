@@ -5,7 +5,8 @@ const PATH := "res://data/balance.json"
 const INT_KEYS: Array[String] = [
 	"start_gold", "gate_hp", "xp_base", "xp_step", "hp_per_level", "hp", "damage",
 	"max_held", "dps", "armor", "gate_damage", "gold", "xp", "cost", "width", "height",
-	"road", "gate", "walls", "shortcut", "hero_start", "repeats",
+	"roads", "gate", "walls", "water", "shortcut", "yard", "hero_start", "repeats",
+	"max_level", "lane", "targets", "bolts", "min", "item_slots",
 ]
 
 
