@@ -46,7 +46,9 @@
 	"abilities": {
 		"taunt": {"radius": 3.5, "targets": 2, "duration": 4.0, "cooldown": 14.0},
 		"shield": {"duration": 4.0, "damage_factor": 0.4, "cooldown": 16.0},
-		"smoke": {"duration": 3.0, "cooldown": 20.0}
+		"smoke": {"duration": 3.0, "cooldown": 20.0},
+		"volley": {"range": 4.0, "radius": 1.2, "damage": 26, "cooldown": 14.0, "duration": 0.0},
+		"repair": {"radius": 2.0, "amount": 70, "cooldown": 18.0, "duration": 0.0}
 	},
 	"towers": {
 		"crossbow": {
@@ -177,7 +179,8 @@
 				{"pattern": ["infantry", "infantry", "infantry", "infantry", "infantry"], "repeats": 3, "interval": 0.65, "group_interval": 10.0},
 				{"pattern": ["knight", "infantry", "infantry", "infantry"], "repeats": 3, "interval": 1.2, "group_interval": null},
 				{"pattern": ["knight", "infantry", "infantry", "infantry", "runner", "runner"], "repeats": 3, "interval": 0.9, "group_interval": null}
-			]
+			],
+			"heroes": ["guardian"]
 		},
 		"bridges_north": {
 			"node": "bridges",
@@ -270,7 +273,8 @@
 						{"lane": 1, "at": 44.8, "pattern": ["sapper", "runner"], "repeats": 1, "interval": 1.6, "group_interval": null}
 					]
 				}
-			]
+			],
+			"heroes": ["guardian", "archer"]
 		},
 		"bridges_south": {
 			"node": "bridges",
@@ -371,7 +375,8 @@
 						{"lane": 1, "at": 44.8, "pattern": ["sapper", "runner"], "repeats": 1, "interval": 1.6, "group_interval": null}
 					]
 				}
-			]
+			],
+			"heroes": ["guardian", "archer"]
 		},
 		"siege": {
 			"node": "siege",
@@ -439,7 +444,8 @@
 						}
 					]
 				}
-			]
+			],
+			"heroes": ["guardian", "archer", "engineer"]
 		}
 	},
 	"chapter": {
@@ -459,6 +465,35 @@
 				"gain": "Извилистая дорога, удобная для катапульты",
 				"price": "Первые бегуны идут сразу с двух сторон"
 			}
+		}
+	},
+	"heroes": {
+		"guardian": {"name": "Страж"},
+		"archer": {
+			"name": "Стрелок",
+			"hp": 120,
+			"damage": 6,
+			"attack_interval": 1.0,
+			"speed": 3.4,
+			"melee_radius": 1.0,
+			"max_held": 1,
+			"link_radius": 0.0,
+			"regen": 0.5,
+			"shot": {"damage": 10, "range": 3.5, "rate": 1.0},
+			"abilities": ["volley"]
+		},
+		"engineer": {
+			"name": "Инженер",
+			"hp": 150,
+			"damage": 7,
+			"attack_interval": 1.0,
+			"speed": 3.0,
+			"melee_radius": 1.0,
+			"max_held": 1,
+			"link_radius": 0.0,
+			"regen": 0.5,
+			"repair": {"radius": 1.5, "rate": 6.0},
+			"abilities": ["repair"]
 		}
 	}
 }
