@@ -44,7 +44,8 @@ func test_warnings_before_battle_and_in_prep() -> void:
 	var warnings: Array[Dictionary] = sim.lane_warnings()
 	assert_eq(warnings.size(), 2)
 	assert_near(warnings[0]["in"], 4.0)
-	assert_near(warnings[1]["in"], 7.0)
+	var second_lane_at: float = balance["missions"]["bridges_north"]["waves"][3]["groups"][1]["at"]
+	assert_near(warnings[1]["in"], 4.0 + second_lane_at)
 
 
 func test_warnings_during_wave() -> void:
@@ -56,14 +57,15 @@ func test_warnings_during_wave() -> void:
 	var warnings: Array[Dictionary] = sim.lane_warnings()
 	assert_eq(warnings.size(), 1, "на линии 0 уже есть враг")
 	assert_eq(warnings[0]["lane"], 1)
-	assert_near(warnings[0]["in"], 3.0 - BattleSim.DT)
+	var second_lane_at: float = balance["missions"]["bridges_north"]["waves"][3]["groups"][1]["at"]
+	assert_near(warnings[0]["in"], second_lane_at - BattleSim.DT)
 	# Линия, где ждать дольше warn_time, не показывается.
 	sim = H.sim(balance, "siege")
 	sim.wave_index = 0
 	sim.start_wave()
 	warnings = sim.lane_warnings()
 	assert_eq(warnings.size(), 1)
-	assert_eq(warnings[0]["lane"], 0, "линия 1 появится только через 8 с")
+	assert_eq(warnings[0]["lane"], 0, "линия 1 появится позже warn_time")
 
 
 func test_water_blocks_walking_and_building() -> void:

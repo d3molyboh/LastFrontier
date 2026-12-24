@@ -292,24 +292,24 @@ func test_final_reset() -> void:
 
 
 # Аргументы командной строки проверяются отдельным процессом.
-func _run_game(args: Array) -> Array:
+func _run_game(args: Array, frames: int) -> Array:
 	var output: Array = []
 	var code: int = OS.execute(OS.get_executable_path(), ["--headless", "--path",
-		ProjectSettings.globalize_path("res://"), "--quit-after", "20000", "--"] + args, output, true)
+		ProjectSettings.globalize_path("res://"), "--quit-after", str(frames), "--"] + args, output, true)
 	return [code, "".join(output)]
 
 
 func test_command_line_demo_and_profile() -> void:
 	await _start()
 	assert_eq(ProjectSettings.get_setting("application/run/main_scene"), "res://game/app.tscn")
-	var demo: Array = _run_game(["--demo=defeat", "--profile=" + _temp_path(), "--speed=60"])
+	var demo: Array = _run_game(["--demo=defeat", "--profile=" + _temp_path(), "--speed=60"], 20000)
 	assert_eq(demo[0], 0)
 	assert_true(String(demo[1]).contains("DEMO mode=defeat result=defeat"), demo[1])
 	assert_false(String(demo[1]).contains("SCRIPT ERROR"), demo[1])
 	# Повреждённый профиль переименовывается: значит, app.gd открыл именно этот файл.
 	var path: String = _temp_path()
 	FileAccess.open(path, FileAccess.WRITE).store_string("мусор")
-	var plain: Array = _run_game(["--profile=" + path])
+	var plain: Array = _run_game(["--profile=" + path], 60)
 	assert_eq(plain[0], 0)
 	assert_true(FileAccess.file_exists(path + ".corrupt"), plain[1])
 	assert_false(String(plain[1]).contains("SCRIPT ERROR"), plain[1])
