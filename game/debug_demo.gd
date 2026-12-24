@@ -1,4 +1,6 @@
 # Отладочный прогон: -- --demo=<alive|dead|defeat> --profile=<файл> [--speed=<n>] [--shots=<каталог>].
+# Прогон тактики: -- --demo=run --strategy=<stand|mobile|hold> --layout=<имя> --profile=<файл>
+# (тактики и расстановки из tools/strategies.gd; в APK этой папки нет).
 # Играет только командами sim/; исход получается сам и печатается как есть.
 extends Node
 
@@ -20,13 +22,20 @@ var _pierced: bool = false
 var _died_at: float = -1.0
 var _wave_at: float = 0.0
 var _finishing: bool = false
+# Только для режима run.
+var _player: RefCounted
+var _frames: int = 0
+var _started_usec: int = 0
 
 
 func setup(p_main: Node, args: Dictionary) -> void:
 	main = p_main
 	mode = args["demo"]
-	if not mode in ["alive", "dead", "defeat"]:
-		printerr("--demo: alive, dead или defeat")
+	if not mode in ["alive", "dead", "defeat", "run"]:
+		printerr("--demo: alive, dead, defeat или run")
+		get_tree().quit(1)
+		return
+	if mode == "run" and not _setup_player(args):
 		get_tree().quit(1)
 		return
 	var speed: float = maxf(0.1, float(args.get("speed", "1")))
@@ -37,6 +46,22 @@ func setup(p_main: Node, args: Dictionary) -> void:
 		DirAccess.make_dir_recursive_absolute(shots_dir)
 	main.sim_stepping.connect(_on_step)
 	main.sim_event.connect(_on_event)
+
+
+func _setup_player(args: Dictionary) -> bool:
+	var script: GDScript = load("res://tools/strategies.gd")
+	if script == null:
+		printerr("--demo=run: нет tools/strategies.gd")
+		return false
+	var constants: Dictionary = script.get_script_constant_map()
+	var strategy: String = args.get("strategy", "")
+	var layout: String = args.get("layout", "")
+	if not strategy in constants["STRATEGIES"] or not constants["LAYOUTS"].has(layout):
+		printerr("--demo=run: нужны --strategy=<%s> и --layout=<%s>" % [
+			"|".join(constants["STRATEGIES"]), "|".join(constants["LAYOUTS"].keys())])
+		return false
+	_player = script.new(strategy, layout)
+	return true
 
 
 func _on_event(event: Dictionary) -> void:
@@ -53,6 +78,14 @@ func _on_event(event: Dictionary) -> void:
 func _on_step() -> void:
 	var sim: RefCounted = main.sim
 	if _busy:
+		return
+	if mode == "run":
+		# Тот же порядок, что в tools/compare_runs.gd.
+		if sim.phase == "ready":
+			_player.tick(sim)
+			sim.start_wave()
+			_started_usec = Time.get_ticks_usec()
+		_player.tick(sim)
 		return
 	if sim.phase == "ready":
 		if mode != "defeat" and shots_dir != "":
@@ -149,9 +182,14 @@ func _capture_pause() -> void:
 
 
 func _process(_delta: float) -> void:
+	if _started_usec > 0 and not _finishing:
+		_frames += 1
 	if _finishing or main == null or main.sim.phase != "finished" or _busy:
 		return
 	_finishing = true
+	if mode == "run":
+		var wall: float = (Time.get_ticks_usec() - _started_usec) / 1000000.0
+		print("DEMO perf wall=%.1f frames=%d fps=%.1f" % [wall, _frames, _frames / wall])
 	_finish()
 
 
@@ -159,9 +197,25 @@ func _finish() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	if shots_dir != "":
+		# Панель итогов проявляется плавно: кадр нужен после этого.
+		await get_tree().create_timer(main.results_panel.FADE_TIME + 0.1).timeout
 		await _capture("11_results")
 	var out: Dictionary = main.sim.outcome
+	if mode == "run":
+		_print_run(out)
+		get_tree().quit(0)
+		return
 	print("DEMO mode=%s result=%s hero_alive=%s gate=%d waves=%d kills=%d awarded_xp=%d duration=%.1f" % [
 		mode, out["result"], out["hero_alive"], out["gate_hp"], main.sim.wave_index + 1,
 		out["kills"], out["awarded_xp"], out["duration"]])
 	get_tree().quit(0)
+
+
+func _print_run(out: Dictionary) -> void:
+	var record: Dictionary = main.store.last_result
+	print(JSON.stringify({
+		"result": out["result"], "gate_hp": out["gate_hp"], "hero_alive": out["hero_alive"],
+		"hero_hp": ceili(main.sim.hero.hp), "mission_xp": out["mission_xp"],
+		"awarded_xp": out["awarded_xp"], "duration": snappedf(out["duration"], 0.001),
+		"level_before": int(record["level_before"]), "level_after": int(record["level_after"]),
+	}, "", false))

@@ -159,7 +159,7 @@ func _build_wave_panel() -> void:
 
 func _build_banner() -> void:
 	banner = PanelContainer.new()
-	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	banner.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(banner)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)

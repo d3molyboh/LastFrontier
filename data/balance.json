@@ -33,7 +33,7 @@
 		{"pattern": ["infantry"], "repeats": 10, "interval": 2.8, "group_interval": null},
 		{"pattern": ["infantry", "runner", "runner"], "repeats": 4, "interval": 2.1, "group_interval": null},
 		{"pattern": ["infantry", "infantry", "infantry", "infantry", "infantry"], "repeats": 3, "interval": 0.65, "group_interval": 10.0},
-		{"pattern": ["knight", "infantry", "infantry", "infantry"], "repeats": 3, "interval": 2.3, "group_interval": null},
-		{"pattern": ["knight", "infantry", "infantry", "infantry", "runner", "runner"], "repeats": 3, "interval": 1.5, "group_interval": null}
+		{"pattern": ["knight", "infantry", "infantry", "infantry"], "repeats": 3, "interval": 1.2, "group_interval": null},
+		{"pattern": ["knight", "infantry", "infantry", "infantry", "runner", "runner"], "repeats": 3, "interval": 0.9, "group_interval": null}
 	]
 }

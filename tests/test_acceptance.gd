@@ -6,12 +6,12 @@ const BattleSim = preload("res://sim/battle_sim.gd")
 const ProfileStore = preload("res://save/profile_store.gd")
 const Helpers = preload("res://tests/battle_helpers.gd")
 
-# A2: место стража, при котором он сам гибнет в третьей волне, а башни побеждают.
-const A2_GUARD_CELL := Vector2i(8, 2)
-const A2_TOWER_CELLS: Array[Vector2i] = [
-	Vector2i(9, 3), Vector2i(9, 5), Vector2i(8, 3), Vector2i(8, 5), Vector2i(7, 3),
-	Vector2i(7, 5), Vector2i(6, 3), Vector2i(6, 5), Vector2i(5, 3),
-]
+# A2: прохождение, где страж гибнет в третьей волне, а башни всё равно побеждают.
+# Первые две волны — у верхней дороги: (9, 3), со второй — (6, 3).
+const A2_GUARD_CELLS: Array[Vector2i] = [Vector2i(9, 3), Vector2i(6, 3)]
+# Покупки по порядку, как только хватает золота: клетка — постройка,
+# число — улучшение башни с этим номером по порядку постройки.
+const A2_PURCHASES: Array = [Vector2i(11, 3), Vector2i(8, 4), 1, Vector2i(9, 5), 2, Vector2i(12, 6)]
 
 var _balance: Dictionary = Balance.load_balance()
 var _dirs: Array[String] = []
@@ -105,26 +105,28 @@ func test_a2_guard_dies_on_third_wave_towers_win() -> void:
 	var path: String = _level2_profile()
 	var store: ProfileStore = _store(path)
 	var sim := BattleSim.new(_balance, store.level, "a2")
-	assert_true(sim.move_hero(A2_GUARD_CELL)["ok"])
+	assert_true(sim.move_hero(A2_GUARD_CELLS[0])["ok"])
 	assert_true(sim.start_wave()["ok"])
 	var death_wave: int = -1
 	var hero_hits: int = 0
 	var waves_after_death: Array = []
 	var builds_after_death: int = 0
 	var upgrades_after_death: int = 0
+	var next_purchase: int = 0
 	var ticks: int = 0
 	while sim.phase != "finished" and ticks < 30000:
-		# После гибели первой покупкой должна стать новая башня, затем улучшения.
-		if death_wave < 0 or builds_after_death > 0:
-			for tower in sim.towers:
-				if sim.upgrade(tower.id)["ok"] and death_wave >= 0:
+		while next_purchase < A2_PURCHASES.size():
+			var action: Variant = A2_PURCHASES[next_purchase]
+			var bought: Dictionary = sim.build(action) if action is Vector2i \
+				else sim.upgrade(sim.towers[action].id)
+			if not bought["ok"]:
+				break
+			next_purchase += 1
+			if death_wave >= 0:
+				if action is Vector2i:
+					builds_after_death += 1
+				else:
 					upgrades_after_death += 1
-		if death_wave < 0 or builds_after_death == 0:
-			for cell in A2_TOWER_CELLS:
-				if sim.build(cell)["ok"]:
-					if death_wave >= 0:
-						builds_after_death += 1
-					break
 		sim.step()
 		ticks += 1
 		for event in sim.drain_events():
@@ -134,6 +136,8 @@ func test_a2_guard_dies_on_third_wave_towers_win() -> void:
 				death_wave = sim.wave_index
 			elif event["type"] == "wave_started" and death_wave >= 0:
 				waves_after_death.append(event["wave_index"])
+			elif event["type"] == "wave_started" and event["wave_index"] == 1:
+				assert_true(sim.move_hero(A2_GUARD_CELLS[1])["ok"])
 	assert_eq(death_wave, 2, "страж гибнет в третьей волне")
 	assert_true(hero_hits > 1, "урон нанесён ударами врагов")
 	assert_eq(waves_after_death, [3, 4])

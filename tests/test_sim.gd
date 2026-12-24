@@ -43,12 +43,12 @@ func test_spawn_times_of_all_waves() -> void:
 	expected.append(w3)
 	var w4: Array = []
 	for i in range(12):
-		w4.append([i * 2.3, "knight" if i % 4 == 0 else "infantry"])
+		w4.append([i * 1.2, "knight" if i % 4 == 0 else "infantry"])
 	expected.append(w4)
 	var w5: Array = []
 	var group: Array = ["knight", "infantry", "infantry", "infantry", "runner", "runner"]
 	for i in range(18):
-		w5.append([i * 1.5, group[i % 6]])
+		w5.append([i * 0.9, group[i % 6]])
 	expected.append(w5)
 
 	# Фактические появления в пошаговой симуляции.
