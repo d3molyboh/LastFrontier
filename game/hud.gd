@@ -1,0 +1,257 @@
+# Верхняя панель, следующая волна, предупреждения и старт волны.
+extends Control
+
+const UiTheme = preload("res://game/ui_theme.gd")
+const UnitsView = preload("res://game/units_view.gd")
+const BattleSim = preload("res://sim/battle_sim.gd")
+
+const NAMES: Dictionary = {"infantry": "пехотинец", "runner": "бегун", "knight": "рыцарь"}
+const WAVE_WIDTH: float = 320.0
+
+
+class Icon extends Control:
+	const Units = preload("res://game/units_view.gd")
+	var kind: String
+
+	func _init(p_kind: String, p_size: Vector2 = Vector2(32, 36)) -> void:
+		kind = p_kind
+		custom_minimum_size = p_size
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var c: Vector2 = size * 0.5
+		match kind:
+			"gate":
+				draw_rect(Rect2(c + Vector2(-13, -10), Vector2(26, 24)), Color("8d93a3"))
+				draw_circle(c + Vector2(0, -2), 8.0, Color("1c1a1f"))
+				draw_rect(Rect2(c + Vector2(-8, -2), Vector2(16, 16)), Color("1c1a1f"))
+				for x: float in [-4.0, 0.0, 4.0]:
+					draw_line(c + Vector2(x, -8), c + Vector2(x, 14), Color("b7bfcc"), 1.5)
+				for x: float in [-13.0, -3.0, 7.0]:
+					draw_rect(Rect2(c + Vector2(x, -15), Vector2(6, 6)), Color("8d93a3"))
+			"hero":
+				draw_colored_polygon(PackedVector2Array([c + Vector2(-12, -13), c + Vector2(12, -13),
+					c + Vector2(10, 4), c + Vector2(0, 15), c + Vector2(-10, 4)]), Color("3f6fc4"))
+				draw_line(c + Vector2(0, -10), c + Vector2(0, 10), Color("e8c14d"), 3.0)
+				draw_line(c + Vector2(-8, -3), c + Vector2(8, -3), Color("e8c14d"), 3.0)
+			"gold":
+				draw_circle(c, 11.0, Color("a87f22"))
+				draw_circle(c, 8.0, Color("e8c14d"))
+				draw_line(c + Vector2(0, -5), c + Vector2(0, 5), Color("a87f22"), 2.5)
+			"warning":
+				draw_colored_polygon(PackedVector2Array([c + Vector2(0, -14), c + Vector2(15, 12),
+					c + Vector2(-15, 12)]), Color("ffd04a"))
+				draw_line(c + Vector2(0, -5), c + Vector2(0, 4), Color("1c1a1f"), 3.5)
+				draw_circle(c + Vector2(0, 8.5), 2.2, Color("1c1a1f"))
+			_:
+				draw_set_transform(Vector2(c.x - 3.0, size.y - 2.0), 0.0, Vector2.ONE * (size.y / 70.0))
+				Units.draw_figure(self, kind)
+
+
+var main: Node
+var gate_label: Label
+var hero_label: Label
+var hero_bar: ProgressBar
+var level_label: Label
+var gold_label: Label
+var wave_label: Label
+var pause_button: Button
+var top_panel: PanelContainer
+var wave_panel: PanelContainer
+var wave_title: Label
+var wave_list: VBoxContainer
+var wave_direction: Label
+var wave_timer: Label
+var start_button: Button
+var banner: PanelContainer
+var banner_label: Label
+var _shown_wave: int = -100
+
+
+func setup(p_main: Node) -> void:
+	main = p_main
+	theme = UiTheme.make_theme()
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_build_top()
+	_build_wave_panel()
+	_build_banner()
+	main.battle_restarted.connect(func() -> void: _shown_wave = -100)
+
+
+func _build_top() -> void:
+	top_panel = PanelContainer.new()
+	top_panel.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.PANEL, UiTheme.PANEL_EDGE, 2, 4.0))
+	add_child(top_panel)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_panel.add_child(row)
+	row.add_child(Icon.new("gate"))
+	gate_label = _item(row, 140)
+	_separator(row)
+	row.add_child(Icon.new("hero"))
+	var hero_box := VBoxContainer.new()
+	hero_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	hero_box.add_theme_constant_override("separation", 0)
+	hero_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(hero_box)
+	hero_label = UiTheme.label()
+	hero_box.add_child(hero_label)
+	hero_bar = ProgressBar.new()
+	hero_bar.show_percentage = false
+	hero_bar.custom_minimum_size = Vector2(170, 9)
+	hero_bar.add_theme_stylebox_override("background", UiTheme.box(Color("101015"), UiTheme.PANEL_EDGE, 1, 0.0))
+	hero_bar.add_theme_stylebox_override("fill", UiTheme.box(Color("6fc1ff"), Color("6fc1ff"), 0, 0.0))
+	hero_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hero_box.add_child(hero_bar)
+	level_label = _item(row, 80)
+	_separator(row)
+	row.add_child(Icon.new("gold"))
+	gold_label = _item(row, 120)
+	_separator(row)
+	wave_label = _item(row, 110)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(spacer)
+	pause_button = UiTheme.button("II Пауза", 140)
+	pause_button.pressed.connect(func() -> void: main.pause_menu.open())
+	row.add_child(pause_button)
+
+
+func _item(row: HBoxContainer, width: float) -> Label:
+	var result: Label = UiTheme.label()
+	result.custom_minimum_size.x = width
+	result.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(result)
+	return result
+
+
+func _separator(row: HBoxContainer) -> void:
+	var line := VSeparator.new()
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(line)
+
+
+func _build_wave_panel() -> void:
+	wave_panel = PanelContainer.new()
+	wave_panel.custom_minimum_size.x = WAVE_WIDTH
+	add_child(wave_panel)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 4)
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wave_panel.add_child(column)
+	wave_title = UiTheme.label("", UiTheme.FONT_SIZE, UiTheme.ACCENT)
+	column.add_child(wave_title)
+	wave_list = VBoxContainer.new()
+	wave_list.add_theme_constant_override("separation", 0)
+	wave_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(wave_list)
+	wave_direction = UiTheme.label("", UiTheme.FONT_SMALL, UiTheme.TEXT_DIM)
+	column.add_child(wave_direction)
+	wave_timer = UiTheme.label("", UiTheme.FONT_SMALL)
+	column.add_child(wave_timer)
+	start_button = UiTheme.button("Начать волну")
+	start_button.pressed.connect(func() -> void: main.sim.start_wave())
+	column.add_child(start_button)
+
+
+func _build_banner() -> void:
+	banner = PanelContainer.new()
+	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(banner)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	banner.add_child(row)
+	row.add_child(Icon.new("warning"))
+	banner_label = UiTheme.label()
+	banner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	banner_label.custom_minimum_size.x = 250
+	row.add_child(banner_label)
+
+
+func relayout(margins: Dictionary) -> void:
+	var view: Vector2 = get_viewport_rect().size
+	top_panel.position = Vector2(margins["left"], margins["top"])
+	top_panel.size = Vector2(view.x - margins["left"] - margins["right"], UiTheme.TOP_BAR)
+	var below: float = margins["top"] + UiTheme.TOP_BAR + 8.0
+	wave_panel.position = Vector2(view.x - margins["right"] - WAVE_WIDTH, below)
+	banner.position = Vector2(margins["left"], below)
+
+
+func _process(_delta: float) -> void:
+	if main == null or main.sim == null:
+		return
+	var sim: RefCounted = main.sim
+	var total: int = main.balance["waves"].size()
+	gate_label.text = "Ворота %d/%d" % [sim.gate_hp, sim.gate_max_hp]
+	var hp: int = ceili(sim.hero.hp)
+	hero_label.text = "Страж %d/%d" % [hp, int(sim.hero.max_hp)] if sim.hero.alive else "Страж пал"
+	hero_bar.max_value = sim.hero.max_hp
+	hero_bar.value = sim.hero.hp
+	level_label.text = "Ур. %d" % main.store.level
+	gold_label.text = "Золото %d" % sim.gold
+	wave_label.text = "Волна %d/%d" % [maxi(1, sim.wave_index + 1), total]
+	_update_wave_panel(sim, total)
+	_update_banner(sim)
+
+
+func _update_wave_panel(sim: RefCounted, total: int) -> void:
+	var next: int = sim.wave_index + 1
+	wave_panel.visible = (sim.phase == "ready" or sim.phase == "prep") and next < total
+	if not wave_panel.visible:
+		return
+	if next != _shown_wave:
+		_shown_wave = next
+		_fill_wave(next)
+	if sim.phase == "ready":
+		wave_timer.text = "Начало — по вашей команде"
+		start_button.text = "Начать волну"
+	else:
+		wave_timer.text = "Начнётся через %d с" % ceili(sim.prep_left)
+		start_button.text = "Начать сейчас"
+
+
+func _fill_wave(index: int) -> void:
+	wave_title.text = "Следующая волна: %d" % (index + 1)
+	for child in wave_list.get_children():
+		wave_list.remove_child(child)
+		child.queue_free()
+	var counts: Dictionary = {}
+	for spawn: Dictionary in BattleSim.build_schedule(main.balance["waves"][index]):
+		counts[spawn["type"]] = counts.get(spawn["type"], 0) + 1
+	for type: String in counts:
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(Icon.new(type))
+		row.add_child(UiTheme.label("%d × %s" % [counts[type], NAMES.get(type, type)]))
+		wave_list.add_child(row)
+	wave_direction.text = _direction()
+	wave_panel.reset_size()
+
+
+# Сторона света и дорога — из первых точек карты (x = 0 — запад, y = 0 — север).
+func _direction() -> String:
+	var map: RefCounted = main.sim.map
+	var from: Vector2i = map.road_points[0]
+	var side: String = "с запада" if from.x == 0 else "с востока" if from.x == map.width - 1 \
+		else "с севера" if from.y == 0 else "с юга"
+	var road: String = "верхняя дорога" if from.y < map.height / 2 else "нижняя дорога"
+	return "Идут %s, %s" % [side, road]
+
+
+func _update_banner(sim: RefCounted) -> void:
+	var dead: bool = not sim.hero.alive
+	var low: bool = sim.hero.alive and sim.hero.hp < sim.hero.max_hp * UiTheme.LOW_HP_SHARE
+	banner.visible = (dead or low) and sim.phase != "finished"
+	if not banner.visible:
+		return
+	var text: String = "Страж пал · оборона продолжается" if dead else "Страж тяжело ранен — отведите его"
+	if banner_label.text != text:
+		banner_label.text = text
+		banner.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.PANEL,
+			UiTheme.PANEL_EDGE if dead else UiTheme.DANGER, 2 if dead else 4))
+		banner.reset_size()
+	banner.modulate.a = 1.0 if dead else 0.65 + 0.35 * absf(sin(Time.get_ticks_msec() * 0.006))

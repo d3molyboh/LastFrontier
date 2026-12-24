@@ -73,3 +73,22 @@
 `BattleSim.outcome`: `attempt_id`, `result`, `hero_alive`, `mission_xp`, `awarded_xp`, `zero_reason`, `gate_hp`, `duration`, `kills`.
 
 `save/profile_store.gd`: `ProfileStore.new(path, balance)`, `load_profile()`, `new_attempt_id()`, `commit(outcome) -> Dictionary`. `commit` пишет прогресс и результат вместе (временный файл, затем переименование) и возвращает запись для экрана итогов: поля `outcome` плюс `level_before`, `xp_before`, `level_after`, `xp_after`. Повторный `commit` с тем же `attempt_id` возвращает сохранённую запись и ничего не меняет. `last_result` хранит последнюю запись.
+
+## Сцена · `game/`
+
+`main.gd` создаёт `ProfileStore` и `BattleSim`, накапливает время, вызывает `step()`, раздаёт события и при `phase == "finished"` один раз вызывает `store.commit(sim.outcome)`, после чего показывает итоги. Перед `add_child` тест может задать `main.profile_path`; из командной строки путь задаёт `-- --profile=<файл>`. Обычный путь — `user://profile.json`.
+
+| Файл | Ответственность |
+|---|---|
+| `main.gd`, `main.tscn` | Сборка сцены, цикл, `restart()` |
+| `iso.gd` | Перевод клеток в экран и обратно |
+| `field_view.gd` | Земля, дорога, стены, ворота, подсветка |
+| `units_view.gd` | Страж, враги, башни, полосы здоровья, выстрелы, связь |
+| `hud.gd` | Верхняя панель, волна, предупреждения, старт волны |
+| `ui_theme.gd` | Цвета, размеры, стили кнопок и панелей |
+| `battle_input.gd` | Касания и мышь: приказы и режим постройки (01.7) |
+| `tower_panel.gd` | Карточки постройки и башни (01.7) |
+| `pause_menu.gd` | Пауза (01.7) |
+| `results_panel.gd` | Итоги (01.8), `show_record(record)`, сигнал `replay_requested` |
+
+Интерфейс живёт в `CanvasLayer` и учитывает безопасные отступы через `ui_theme.gd`.
