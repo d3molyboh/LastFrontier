@@ -1,0 +1,39 @@
+{
+	"start_gold": 100,
+	"gate_hp": 10,
+	"prep_time": 6.0,
+	"hold_windup": 0.5,
+	"progression": {"xp_base": 80, "xp_step": 20, "hp_per_level": 10},
+	"hero": {
+		"hp": 220, "damage": 11, "attack_interval": 1.0, "speed": 3.0,
+		"melee_radius": 1.0, "max_held": 2, "link_radius": 1.5
+	},
+	"enemies": {
+		"infantry": {"hp": 48, "speed": 1.0, "dps": 4, "attack_interval": 1.0, "armor": 0, "gate_damage": 1, "gold": 6, "xp": 2},
+		"runner": {"hp": 28, "speed": 1.8, "dps": 3, "attack_interval": 1.0, "armor": 0, "gate_damage": 1, "gold": 4, "xp": 2},
+		"knight": {"hp": 120, "speed": 0.7, "dps": 9, "attack_interval": 1.0, "armor": 4, "gate_damage": 3, "gold": 12, "xp": 4}
+	},
+	"crossbow": {
+		"pierce_half_width": 0.35,
+		"levels": [
+			{"cost": 80, "hp": 100, "damage": 9, "range": 2.5, "rate": 1.25},
+			{"cost": 60, "hp": 120, "damage": 13, "range": 2.7, "rate": 1.4}
+		]
+	},
+	"map": {
+		"width": 13,
+		"height": 9,
+		"road": [[0, 2], [10, 2], [10, 6], [2, 6]],
+		"gate": [2, 6],
+		"walls": [[0, 4], [1, 4], [2, 4], [2, 5], [2, 7], [2, 8]],
+		"shortcut": [[4, 3], [4, 4], [4, 5]],
+		"hero_start": [4, 4]
+	},
+	"waves": [
+		{"pattern": ["infantry"], "repeats": 10, "interval": 2.8, "group_interval": null},
+		{"pattern": ["infantry", "runner", "runner"], "repeats": 4, "interval": 2.1, "group_interval": null},
+		{"pattern": ["infantry", "infantry", "infantry", "infantry", "infantry"], "repeats": 3, "interval": 0.65, "group_interval": 10.0},
+		{"pattern": ["knight", "infantry", "infantry", "infantry"], "repeats": 3, "interval": 2.3, "group_interval": null},
+		{"pattern": ["knight", "infantry", "infantry", "infantry", "runner", "runner"], "repeats": 3, "interval": 1.5, "group_interval": null}
+	]
+}
