@@ -11,12 +11,11 @@ const WAVE_WIDTH: float = 320.0
 # На картах с несколькими линиями панель волны стоит слева: справа — входы врагов.
 const LANES_WAVE_WIDTH: float = 290.0
 const NOTICE_TIME: float = 3.0
-# Ширина блока стража: с запасом под «+1,25/с», чтобы панель не прыгала.
-const HERO_WIDTH: float = 220.0
 
 
 class Icon extends Control:
-	const Units = preload("res://game/units_view.gd")
+	const ICON_NAMES: Dictionary = {"gate": "res_gate", "gold": "res_gold", "wave": "res_wave",
+		"level": "res_xp"}
 	var kind: String
 
 	func _init(p_kind: String, p_size: Vector2 = Vector2(32, 36)) -> void:
@@ -26,7 +25,19 @@ class Icon extends Control:
 
 	func _draw() -> void:
 		var c: Vector2 = size * 0.5
+		if UiTheme.draw_icon(self, ICON_NAMES.get(kind, "unit_" + kind), Rect2(Vector2.ZERO, size)):
+			return
 		match kind:
+			"wave":
+				draw_line(c + Vector2(-9, -14), c + Vector2(-9, 15), Color("c08a55"), 3.0)
+				draw_colored_polygon(PackedVector2Array([c + Vector2(-8, -13), c + Vector2(13, -8),
+					c + Vector2(-8, -1)]), Color("e2604d"))
+			"level":
+				var star := PackedVector2Array()
+				for i in range(10):
+					var radius: float = 13.0 if i % 2 == 0 else 6.0
+					star.append(c + Vector2.from_angle(-PI / 2.0 + i * PI / 5.0) * radius)
+				draw_colored_polygon(star, Color("93cf70"))
 			"gate":
 				draw_rect(Rect2(c + Vector2(-13, -10), Vector2(26, 24)), Color("8d93a3"))
 				draw_circle(c + Vector2(0, -2), 8.0, Color("1c1a1f"))
@@ -35,11 +46,6 @@ class Icon extends Control:
 					draw_line(c + Vector2(x, -8), c + Vector2(x, 14), Color("b7bfcc"), 1.5)
 				for x: float in [-13.0, -3.0, 7.0]:
 					draw_rect(Rect2(c + Vector2(x, -15), Vector2(6, 6)), Color("8d93a3"))
-			"hero":
-				draw_colored_polygon(PackedVector2Array([c + Vector2(-12, -13), c + Vector2(12, -13),
-					c + Vector2(10, 4), c + Vector2(0, 15), c + Vector2(-10, 4)]), Color("3f6fc4"))
-				draw_line(c + Vector2(0, -10), c + Vector2(0, 10), Color("e8c14d"), 3.0)
-				draw_line(c + Vector2(-8, -3), c + Vector2(8, -3), Color("e8c14d"), 3.0)
 			"gold":
 				draw_circle(c, 11.0, Color("a87f22"))
 				draw_circle(c, 8.0, Color("e8c14d"))
@@ -51,12 +57,11 @@ class Icon extends Control:
 				draw_circle(c + Vector2(0, 8.5), 2.2, Color("1c1a1f"))
 			_:
 				draw_set_transform(Vector2(c.x - 3.0, size.y - 2.0), 0.0, Vector2.ONE * (size.y / 70.0))
-				Units.draw_figure(self, kind)
+				UnitsView.draw_figure(self, kind)
 
 
 # Глифа «▶» в шрифте нет: значки скорости рисуются, число пишется текстом.
 class SpeedButton extends Button:
-	const Palette = preload("res://game/ui_theme.gd")
 	var arrows: int = 1
 
 	func show_speed(speed: float) -> void:
@@ -70,7 +75,7 @@ class SpeedButton extends Button:
 			queue_redraw()
 
 	func _draw() -> void:
-		var color: Color = Palette.TEXT_DIM if disabled else Palette.TEXT
+		var color: Color = UiTheme.TEXT_DIM if disabled else UiTheme.TEXT
 		var mid: float = size.y * 0.5
 		var x: float = 14.0 if arrows == 2 else 22.0
 		for i in range(arrows):
@@ -81,15 +86,13 @@ class SpeedButton extends Button:
 
 var main: Node
 var gate_label: Label
-var hero_label: Label
-var hero_bar: ProgressBar
 var level_label: Label
 var gold_label: Label
 var wave_label: Label
-var regen_label: Label
 var speed_button: SpeedButton
 var pause_button: Button
 var top_panel: PanelContainer
+var controls: HBoxContainer
 var wave_panel: PanelContainer
 var wave_title: Label
 var wave_list: HFlowContainer
@@ -121,64 +124,44 @@ func setup(p_main: Node) -> void:
 	main.sim_event.connect(_on_event)
 
 
+# Слева табличка с ресурсами, справа кнопки: середина верха остаётся полю.
 func _build_top() -> void:
 	top_panel = PanelContainer.new()
-	top_panel.add_theme_stylebox_override("panel",
-		UiTheme.box(UiTheme.PANEL, UiTheme.PANEL_EDGE, 2, 4.0))
+	var style: StyleBoxTexture = UiTheme.skin("panel", 4.0)
+	style.content_margin_left = 16.0
+	style.content_margin_right = 18.0
+	top_panel.add_theme_stylebox_override("panel", style)
 	add_child(top_panel)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
+	row.add_theme_constant_override("separation", 8)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_panel.add_child(row)
-	row.add_child(Icon.new("gate"))
-	gate_label = _item(row, 140)
+	row.add_child(Icon.new("gate", Vector2(36, 40)))
+	gate_label = _item(row, 126)
 	_separator(row)
-	row.add_child(Icon.new("hero"))
-	var hero_box := VBoxContainer.new()
-	hero_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	hero_box.add_theme_constant_override("separation", 0)
-	hero_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(hero_box)
-	var hero_line := HBoxContainer.new()
-	hero_line.add_theme_constant_override("separation", 6)
-	hero_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hero_box.add_child(hero_line)
-	hero_label = UiTheme.label()
-	hero_line.add_child(hero_label)
-	regen_label = UiTheme.label("", UiTheme.FONT_SMALL, UiTheme.GOOD)
-	regen_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	regen_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	regen_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	hero_line.add_child(regen_label)
-	hero_bar = ProgressBar.new()
-	hero_bar.show_percentage = false
-	hero_bar.custom_minimum_size = Vector2(HERO_WIDTH, 9)
-	hero_bar.add_theme_stylebox_override("background",
-		UiTheme.box(Color("101015"), UiTheme.PANEL_EDGE, 1, 0.0))
-	hero_bar.add_theme_stylebox_override("fill",
-		UiTheme.box(Color("6fc1ff"), Color("6fc1ff"), 0, 0.0))
-	hero_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hero_box.add_child(hero_bar)
-	level_label = _item(row, 80)
+	row.add_child(Icon.new("gold", Vector2(36, 40)))
+	gold_label = _item(row, 126)
 	_separator(row)
-	row.add_child(Icon.new("gold"))
-	gold_label = _item(row, 120)
+	row.add_child(Icon.new("wave", Vector2(36, 40)))
+	wave_label = _item(row, 108)
 	_separator(row)
-	wave_label = _item(row, 110)
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(spacer)
+	row.add_child(Icon.new("level", Vector2(34, 40)))
+	level_label = _item(row, 52)
+	controls = HBoxContainer.new()
+	controls.add_theme_constant_override("separation", 10)
+	controls.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(controls)
 	speed_button = SpeedButton.new()
-	speed_button.custom_minimum_size = Vector2(96, UiTheme.BUTTON_HEIGHT)
+	speed_button.custom_minimum_size = Vector2(104, UiTheme.BUTTON_HEIGHT)
 	speed_button.focus_mode = Control.FOCUS_NONE
 	speed_button.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	UiTheme.add_press_feel(speed_button)
 	speed_button.show_speed(main.time_scale)
 	speed_button.pressed.connect(_toggle_speed)
-	row.add_child(speed_button)
+	controls.add_child(speed_button)
 	pause_button = UiTheme.button("II Пауза", 140)
 	pause_button.pressed.connect(func() -> void: main.pause_menu.open())
-	row.add_child(pause_button)
+	controls.add_child(pause_button)
 
 
 func _toggle_speed() -> void:
@@ -187,7 +170,8 @@ func _toggle_speed() -> void:
 
 
 func _item(row: HBoxContainer, width: float) -> Label:
-	var result: Label = UiTheme.label()
+	var result: Label = UiTheme.label("", 22)
+	result.add_theme_font_override("font", UiTheme.FONT_BOLD)
 	result.custom_minimum_size.x = width
 	result.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(result)
@@ -205,10 +189,10 @@ func _build_wave_panel() -> void:
 	wave_panel.custom_minimum_size.x = WAVE_WIDTH
 	add_child(wave_panel)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 4)
+	column.add_theme_constant_override("separation", 1)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wave_panel.add_child(column)
-	mission_label = UiTheme.label()
+	mission_label = UiTheme.title("", 21)
 	goal_label = UiTheme.label("", UiTheme.FONT_SMALL, UiTheme.GOOD)
 	for label: Label in [mission_label, goal_label]:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -226,6 +210,7 @@ func _build_wave_panel() -> void:
 	wave_timer = UiTheme.label("", UiTheme.FONT_SMALL)
 	column.add_child(wave_timer)
 	start_button = UiTheme.button("Начать волну")
+	UiTheme.make_primary(start_button)
 	start_button.pressed.connect(func() -> void: main.sim.start_wave())
 	column.add_child(start_button)
 
@@ -247,7 +232,7 @@ func _build_banner() -> void:
 
 func _build_notice() -> void:
 	notice = PanelContainer.new()
-	notice.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.PANEL, UiTheme.DANGER, 3))
+	notice.add_theme_stylebox_override("panel", UiTheme.skin("panel_danger"))
 	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	notice_label = UiTheme.label()
 	notice.add_child(notice_label)
@@ -261,6 +246,7 @@ func _on_event(event: Dictionary) -> void:
 	notice_label.text = "Башня разрушена: %s" % main.balance["towers"][event["tower_type"]]["name"]
 	_notice_left = NOTICE_TIME
 	notice.reset_size()
+	UiTheme.fade_in(notice)
 
 
 func _lanes() -> bool:
@@ -270,7 +256,9 @@ func _lanes() -> bool:
 func relayout(margins: Dictionary) -> void:
 	var view: Vector2 = get_viewport_rect().size
 	top_panel.position = Vector2(margins["left"], margins["top"])
-	top_panel.size = Vector2(view.x - margins["left"] - margins["right"], UiTheme.TOP_BAR)
+	top_panel.size = Vector2(0.0, UiTheme.TOP_BAR).max(top_panel.get_combined_minimum_size())
+	controls.size = controls.get_combined_minimum_size()
+	controls.position = Vector2(view.x - margins["right"] - controls.size.x, margins["top"])
 	var below: float = margins["top"] + UiTheme.TOP_BAR + 8.0
 	var lanes: bool = _lanes()
 	mission_label.visible = lanes
@@ -288,25 +276,14 @@ func _process(delta: float) -> void:
 	var sim: RefCounted = main.sim
 	var total: int = main.sim.mission["waves"].size()
 	gate_label.text = "Ворота %d/%d" % [sim.gate_hp, sim.gate_max_hp]
-	var hp: int = ceili(sim.hero.hp)
-	hero_label.text = "Страж %d/%d" % [hp, int(sim.hero.max_hp)] if sim.hero.alive else "Страж пал"
-	var healing: bool = sim.hero.regen_active and sim.phase != "finished"
-	regen_label.text = _rate(sim.hero.regen) if healing else ""
 	speed_button.show_speed(main.time_scale)
 	speed_button.disabled = sim.paused or sim.phase == "finished"
-	hero_bar.max_value = sim.hero.max_hp
-	hero_bar.value = sim.hero.hp
 	level_label.text = "Ур. %d" % main.store.level
 	gold_label.text = "Золото %d" % sim.gold
 	wave_label.text = "Волна %d/%d" % [maxi(1, sim.wave_index + 1), total]
 	_update_wave_panel(sim, total)
 	_update_banner(sim)
 	_update_notice(sim, delta)
-
-
-# «+1,0/с»: запятая, хотя бы один знак после неё.
-func _rate(value: float) -> String:
-	return "+%s/с" % String.num(value, 2).replace(".", ",")
 
 
 func _update_wave_panel(sim: RefCounted, total: int) -> void:
@@ -318,7 +295,7 @@ func _update_wave_panel(sim: RefCounted, total: int) -> void:
 		_shown_wave = next
 		_fill_wave(next)
 	if sim.phase == "ready":
-		wave_timer.text = "Начало — по вашей команде"
+		wave_timer.text = "Начало по вашей команде"
 		start_button.text = "Начать волну"
 	else:
 		wave_timer.text = "Начнётся через %d с" % ceili(sim.prep_left)
@@ -343,7 +320,7 @@ func _fill_wave(index: int) -> void:
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		if lanes:
 			# Коротко: значок и число, имена не помещаются.
-			row.add_child(Icon.new(type, Vector2(50 if type == "ram" else 30, 36)))
+			row.add_child(Icon.new(type, Vector2(44 if type == "ram" else 28, 32)))
 			row.add_child(UiTheme.label("×%d" % counts[type]))
 		else:
 			row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -374,11 +351,11 @@ func _update_banner(sim: RefCounted) -> void:
 	if _lanes():
 		banner.position.x = _right_edge() - banner.size.x
 	var text: String = "Страж пал · оборона продолжается" if dead \
-		else "Страж тяжело ранен — отведите его"
+		else "Страж тяжело ранен, отведите его"
 	if banner_label.text != text:
 		banner_label.text = text
-		banner.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.PANEL,
-			UiTheme.PANEL_EDGE if dead else UiTheme.DANGER, 2 if dead else 4))
+		banner.add_theme_stylebox_override("panel",
+			UiTheme.skin("panel" if dead else "panel_danger"))
 		banner.reset_size()
 	banner.modulate.a = 1.0 if dead \
 		else 0.65 + 0.35 * absf(sin(Time.get_ticks_msec() * 0.006))

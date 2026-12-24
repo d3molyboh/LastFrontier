@@ -237,6 +237,10 @@ func _show() -> void:
 		sim.spawn_enemy("knight", 6.0, 1)
 	_advance(1.4)
 	await _frame("03_battle")
+	# Подряд идущие кадры: ходьба, удары и эффекты.
+	for i in range(4):
+		_advance(0.1)
+		await _frame("03_step%d" % (i + 1))
 
 	if several:
 		main.ui_state["selected_tower_id"] = built[0]
@@ -274,7 +278,9 @@ func _show() -> void:
 		"physical": false}])
 	_advance(0.25)
 	await _frame("06_destroyed")
-	print("DEMO mode=show mission=%s towers=%d" % [sim.mission_id, sim.towers.size()])
+	print("DEMO mode=show mission=%s towers=%d texture_mem=%.1fMB" % [sim.mission_id,
+		sim.towers.size(), RenderingServer.get_rendering_info(
+			RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) / 1048576.0])
 	get_tree().quit(0)
 
 

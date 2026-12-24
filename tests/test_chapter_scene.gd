@@ -57,7 +57,15 @@ func _press(button: Button) -> void:
 	button.pressed.emit()
 
 
+# Узел выбирается знаком на карте, затем действия идут из его карточки.
+func _pick(app: Node, node: String) -> void:
+	_press(app.screen.node_buttons[node])
+	assert_eq(app.screen.selected_node, node)
+	assert_true(app.screen.cards[node].visible, "карточка узла " + node)
+
+
 func _play(app: Node, node: String) -> Node:
+	_pick(app, node)
 	_press(app.screen.play_buttons[node])
 	var battle: Node = app.battle
 	assert_true(battle != null and app.screen == null, "бой открыт вместо карты")
@@ -156,6 +164,7 @@ func _full_path(route: String) -> void:
 
 	# Берег можно менять до прохождения.
 	var other: String = "south" if route == "north" else "north"
+	_pick(app, "bridges")
 	_press(map.route_buttons[other])
 	assert_eq(app.store.chapter["route"], other)
 	_press(map.route_buttons[route])
@@ -170,6 +179,7 @@ func _full_path(route: String) -> void:
 	var second: String = _take_item(app, 2)
 	assert_true(second != first)
 	map = app.screen
+	_pick(app, "bridges")
 	assert_true(map.route_buttons[other].disabled, "пройденный берег не меняется")
 
 	# Повтор узла не даёт предмет.
@@ -251,12 +261,20 @@ func test_map_layout_fits() -> void:
 			await _tree().process_frame
 		var map: Control = app.screen
 		var view := Rect2(Vector2.ZERO, map.get_viewport_rect().size)
-		var buttons: Array = map.play_buttons.values() + map.route_buttons.values() \
-			+ [map.reset_button, map.final_button]
-		for button: Button in buttons:
-			assert_true(view.encloses(button.get_global_rect()),
-				"%s на %s: %s" % [button.text, size, button.get_global_rect()])
-			assert_true(button.size.y >= 64.0, "высота кнопки")
+		# Карточка видна только у выбранного узла: обходим все.
+		for node: String in ["gates", "bridges", "siege"]:
+			_press(map.node_buttons[node])
+			for i in range(3):
+				await _tree().process_frame
+			var buttons: Array = [map.play_buttons[node], map.reset_button, map.final_button] \
+				+ map.markers.values()
+			if node == "bridges":
+				buttons.append_array(map.route_buttons.values())
+			for button: Button in buttons:
+				assert_true(button.is_visible_in_tree(), "%s: кнопка не видна" % node)
+				assert_true(view.encloses(button.get_global_rect()),
+					"%s на %s: %s" % [button.text, size, button.get_global_rect()])
+				assert_true(button.size.y >= 64.0, "высота кнопки")
 	root.size = old_size
 	_drop(app)
 	_finish()

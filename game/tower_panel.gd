@@ -2,6 +2,7 @@
 extends Control
 
 const UiTheme = preload("res://game/ui_theme.gd")
+const UnitsView = preload("res://game/units_view.gd")
 
 const ROMAN: Array[String] = ["I", "II", "III", "IV", "V"]
 const SHORT_NAMES: Dictionary = {
@@ -9,6 +10,7 @@ const SHORT_NAMES: Dictionary = {
 }
 const HEIGHT: float = 64.0
 const UNAFFORDABLE := Color(0.62, 0.62, 0.68)
+const STAT_COLUMN: float = 196.0
 
 
 # Значок арбалета на кнопке постройки миссии с одной башней.
@@ -17,6 +19,8 @@ class CrossbowIcon extends Control:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _draw() -> void:
+		if UiTheme.draw_icon(self, "tower_crossbow", Rect2(Vector2.ZERO, size).grow(8.0)):
+			return
 		var c: Vector2 = size * 0.5
 		draw_line(c + Vector2(-12, 12), c + Vector2(10, -10), Color("c08a55"), 6.0, true)
 		draw_polyline(PackedVector2Array([c + Vector2(-6, -14), c + Vector2(8, -8),
@@ -24,18 +28,54 @@ class CrossbowIcon extends Control:
 		draw_line(c + Vector2(-6, -14), c + Vector2(14, 6), Color("b9b2a6"), 1.5, true)
 
 
-# Уменьшенный силуэт башни — когда типов несколько.
+# Башня: значок tower_<семейство>[_<ветка>] или уменьшенный силуэт.
 class TowerIcon extends Control:
-	const Units = preload("res://game/units_view.gd")
 	var type: String
+	var branch: String = ""
+	var level: int = 1
 
 	func _init(p_type: String) -> void:
 		type = p_type
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
+	func show_tower(p_type: String, p_level: int, p_branch: String) -> void:
+		if type != p_type or level != p_level or branch != p_branch:
+			type = p_type
+			level = p_level
+			branch = p_branch
+			queue_redraw()
+
 	func _draw() -> void:
-		draw_set_transform(Vector2(size.x * 0.5, size.y - 9.0), 0.0, Vector2.ONE * 0.62)
-		Units.draw_tower_figure(self, type, 1, "", Vector2(0.9, -0.45).normalized(), 0.0)
+		var full := Rect2(Vector2.ZERO, size)
+		if branch != "" and UiTheme.draw_icon(self, "tower_%s_%s" % [type, branch], full):
+			return
+		if UiTheme.draw_icon(self, "tower_" + type, full):
+			return
+		draw_set_transform(Vector2(size.x * 0.5, size.y - 9.0), 0.0,
+			Vector2.ONE * minf(0.62, size.y / 90.0))
+		UnitsView.draw_tower_figure(self, type, level, branch, Vector2(0.9, -0.45).normalized(), 0.0)
+
+
+# Уровень башни шевронами: заполненные — пройденные.
+class Chevrons extends Control:
+	var level: int = 1
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(68, 20)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func show_level(p_level: int) -> void:
+		if level != p_level:
+			level = p_level
+			queue_redraw()
+
+	func _draw() -> void:
+		for i in range(5):
+			var at := Vector2(7.0 + i * 13.0, size.y * 0.5)
+			var color: Color = UiTheme.GOLD if i < level else Color(1, 1, 1, 0.22)
+			draw_polyline(PackedVector2Array([at + Vector2(-5, 4), at + Vector2(0, -4),
+				at + Vector2(5, 4)]), color, 3.5, true)
 
 
 var main: Node
@@ -50,6 +90,8 @@ var mode_label: Label
 var confirm_button: Button
 var cancel_button: Button
 var card: PanelContainer
+var card_icon: TowerIcon
+var card_chevrons: Chevrons
 var card_title: Label
 var card_stats: Label
 var card_status: Label
@@ -83,8 +125,9 @@ func _several() -> bool:
 
 func _bar() -> Array:
 	var panel := PanelContainer.new()
-	var style: StyleBoxFlat = UiTheme.box(UiTheme.PANEL, UiTheme.PANEL_EDGE, 2, 6.0)
-	style.content_margin_left = 14.0
+	var style: StyleBoxTexture = UiTheme.skin("panel", 6.0)
+	style.content_margin_left = 10.0
+	style.content_margin_right = 10.0
 	panel.add_theme_stylebox_override("panel", style)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(panel)
@@ -116,8 +159,8 @@ func _type_button(row: HBoxContainer, type: String, width: float) -> Button:
 	result.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	result.add_theme_font_size_override("font_size", UiTheme.FONT_SMALL)
 	result.pressed.connect(func() -> void: main.battle_input.enter_build_mode(type))
-	var icon: Control = TowerIcon.new(type)
-	icon.position = Vector2(4, 4)
+	var icon := TowerIcon.new(type)
+	icon.position = Vector2(8, 4)
 	icon.size = Vector2(48, 56)
 	result.add_child(icon)
 	row.add_child(result)
@@ -136,7 +179,7 @@ func _build_build_bar() -> void:
 	build_button.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	build_button.pressed.connect(func() -> void: main.battle_input.enter_build_mode())
 	var icon := CrossbowIcon.new()
-	icon.position = Vector2(12, 14)
+	icon.position = Vector2(16, 14)
 	icon.size = Vector2(36, 36)
 	build_button.add_child(icon)
 	parts[1].add_child(build_button)
@@ -158,6 +201,7 @@ func _build_mode_bar() -> void:
 		mode_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	row.add_child(mode_label)
 	confirm_button = _button("Построить", 160 if _several() else 200)
+	UiTheme.make_primary(confirm_button)
 	confirm_button.pressed.connect(func() -> void: main.battle_input.confirm_build())
 	row.add_child(confirm_button)
 	cancel_button = _button("Отмена", 130 if _several() else 160)
@@ -169,10 +213,23 @@ func _build_card() -> void:
 	var parts: Array = _bar()
 	card = parts[0]
 	var row: HBoxContainer = parts[1]
+	row.add_theme_constant_override("separation", 10)
+	card_icon = TowerIcon.new(_types[0])
+	card_icon.custom_minimum_size = Vector2(60, 64)
+	row.add_child(card_icon)
 	var info: VBoxContainer = _column(row)
-	card_title = UiTheme.label("", UiTheme.FONT_SMALL, UiTheme.ACCENT)
-	info.add_child(card_title)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(head)
+	card_title = UiTheme.title("", UiTheme.FONT_SMALL, UiTheme.ACCENT)
+	head.add_child(card_title)
+	card_chevrons = Chevrons.new()
+	head.add_child(card_chevrons)
+	# Сетка из одной надписи: колонки задают позиции табуляции.
 	card_stats = UiTheme.label("", UiTheme.FONT_SMALL)
+	card_stats.tab_stops = PackedFloat32Array([STAT_COLUMN])
+	card_stats.add_theme_constant_override("line_spacing", 0)
 	info.add_child(card_stats)
 	card_status = UiTheme.label("", UiTheme.FONT_SMALL, UiTheme.TEXT_DIM)
 	card_status.custom_minimum_size.x = 130
@@ -181,8 +238,11 @@ func _build_card() -> void:
 	row.add_child(card_status)
 	link_button = _button("Связать", 190)
 	link_button.pressed.connect(_on_link)
+	link_button.icon = UiTheme.icon("link")
+	link_button.add_theme_constant_override("icon_max_width", 28)
 	row.add_child(link_button)
 	upgrade_button = _button("Улучшить", 180)
+	UiTheme.make_primary(upgrade_button)
 	upgrade_button.pressed.connect(func() -> void:
 		main.sim.upgrade(main.ui_state["selected_tower_id"])
 		_refresh())
@@ -195,14 +255,13 @@ func _build_card() -> void:
 # Выбор ветки V уровня: отдельная панель над полосой, две крупные кнопки.
 func _build_branch_panel() -> void:
 	branch_panel = PanelContainer.new()
-	branch_panel.add_theme_stylebox_override("panel",
-		UiTheme.box(UiTheme.PANEL, UiTheme.ACCENT, 3, 8.0))
+	branch_panel.add_theme_stylebox_override("panel", UiTheme.skin("panel", 8.0))
 	branch_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(branch_panel)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 6)
 	branch_panel.add_child(column)
-	var title: Label = UiTheme.label("Уровень V: выберите ветку. Выбор — до конца боя",
+	var title: Label = UiTheme.title("Уровень V: выберите ветку до конца боя",
 		UiTheme.FONT_SIZE, UiTheme.ACCENT)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(title)
@@ -221,11 +280,25 @@ func _make_branches(type: String) -> void:
 		child.queue_free()
 	branch_buttons.clear()
 	for branch: String in main.balance["towers"][type]["branches"]:
-		var button: Button = _button("", 420)
-		button.custom_minimum_size.y = 96
+		var button: Button = _button("", 440)
+		button.custom_minimum_size.y = 104
 		# Длинные строки переносятся: панель стоит правее кнопок героев.
 		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		button.add_theme_font_size_override("font_size", UiTheme.FONT_SMALL - 2)
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.add_theme_font_override("font", UiTheme.FONT_TEXT)
+		button.add_theme_font_size_override("font_size", UiTheme.FONT_SMALL)
+		# Слева место под значок ветки.
+		for state: String in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+			var style: StyleBoxTexture = UiTheme.skin(
+				"button_disabled" if state == "disabled" else "button_pressed"
+				if state.contains("pressed") else "button", 4.0, 20.0)
+			style.content_margin_left = 84.0
+			button.add_theme_stylebox_override(state, style)
+		var icon := TowerIcon.new(type)
+		icon.show_tower(type, 5, branch)
+		icon.position = Vector2(12, 16)
+		icon.size = Vector2(68, 72)
+		button.add_child(icon)
 		button.pressed.connect(func() -> void:
 			main.sim.upgrade(main.ui_state["selected_tower_id"], branch)
 			_refresh())
@@ -327,8 +400,7 @@ func _fill_mode() -> void:
 		_fill_type(button, other, true)
 		# Выбранный тип — в толстой светлой рамке.
 		if other == type:
-			button.add_theme_stylebox_override("normal",
-				UiTheme.box(Color("8d5c28"), UiTheme.TEXT, 4))
+			button.add_theme_stylebox_override("normal", UiTheme.skin("button_primary", 8.0, 20.0))
 		else:
 			button.remove_theme_stylebox_override("normal")
 	var preview: Dictionary = main.ui_state["build_preview"]
@@ -357,21 +429,6 @@ func _number(value: float) -> String:
 	return str(snappedf(value, 0.01)).trim_suffix(".0").replace(".", ",")
 
 
-func _stat(title: String, now: Dictionary, next: Dictionary, key: String) -> String:
-	var text: String = "%s %s" % [title, _number(now[key])]
-	if not next.is_empty() and next[key] != now[key]:
-		text += " → %s" % _number(next[key])
-	return text
-
-
-func _stats_line(now: Dictionary, next: Dictionary, range_title: String = "Дальность") -> String:
-	var parts: Array[String] = [_stat("Урон", now, next, "damage"),
-		_stat(range_title, now, next, "range"), _stat("Выстр./с", now, next, "rate")]
-	if now.has("radius"):
-		parts.append(_stat("Радиус", now, next, "radius"))
-	return " · ".join(parts)
-
-
 func _fill_card(tower: RefCounted) -> void:
 	var sim: RefCounted = main.sim
 	var family: Dictionary = main.balance["towers"][tower.type]
@@ -382,13 +439,10 @@ func _fill_card(tower: RefCounted) -> void:
 	var title: String = "%s · уровень %s" % [SHORT_NAMES[tower.type], ROMAN[tower.level - 1]]
 	if tower.branch != "":
 		title += " «%s»" % now["name"]
-	if not next.is_empty():
-		title += " → %s · цена %d" % [ROMAN[tower.level], next["cost"]]
-	title += " · HP %d/%d" % [ceili(tower.hp), int(tower.max_hp)]
-	if not next.is_empty():
-		title += " → %d" % int(next["hp"])
 	card_title.text = title
-	card_stats.text = _stats_line(now, next)
+	card_icon.show_tower(tower.type, tower.level, tower.branch)
+	card_chevrons.show_level(tower.level)
+	card_stats.text = _stats_grid(tower, now, next)
 
 	upgrade_button.visible = not (tower.level == 4 and cost >= 0)
 	upgrade_button.disabled = cost < 0 or cost > int(sim.gold)
@@ -408,6 +462,28 @@ func _fill_card(tower: RefCounted) -> void:
 		card_status.text = "Связь активна" if sim.link_active else "Идёт к башне"
 	else:
 		card_status.text = ""
+	card_status.visible = card_status.text != ""
+
+
+# «Урон 9 → 13»: новое значение только там, где улучшение его меняет.
+func _stat(title: String, now: Dictionary, next: Dictionary, key: String) -> String:
+	var text: String = "%s %s" % [title, _number(now[key])]
+	if not next.is_empty() and next[key] != now[key]:
+		text += " → %s" % _number(next[key])
+	return text
+
+
+# Две строки по три колонки.
+func _stats_grid(tower: RefCounted, now: Dictionary, next: Dictionary) -> String:
+	var health: String = "HP %d/%d" % [ceili(tower.hp), int(tower.max_hp)]
+	if not next.is_empty():
+		health += " → %d" % int(next["hp"])
+	var second: Array[String] = [health]
+	if now.has("radius"):
+		second.append(_stat("Радиус", now, next, "radius"))
+	return "%s\n%s" % ["\t".join(PackedStringArray([_stat("Урон", now, next, "damage"),
+		_stat("Дальность", now, next, "range"), _stat("Выстр./с", now, next, "rate")])),
+		"\t".join(PackedStringArray(second))]
 
 
 func _fill_branches(tower: RefCounted) -> void:
@@ -421,8 +497,12 @@ func _fill_branches(tower: RefCounted) -> void:
 		var head: String = "%s · %d" % [row["name"], row["cost"]]
 		if missing > 0:
 			head += " · не хватает %d" % missing
-		var stats: String = _stats_line(now, row, "Даль").replace("Выстр./с", "Темп")
+		var after: String = "Урон %s · даль %s · темп %s" % [_number(row["damage"]),
+			_number(row["range"]), _number(row["rate"])]
+		var before: String = "Было %s · %s · %s" % [_number(now["damage"]), _number(now["range"]),
+			_number(now["rate"])]
 		if now.has("radius"):
-			stats = stats.replace("Радиус", "Рад.")
-		button.text = "%s\n%s\n%s" % [head, row["note"], stats]
+			after += " · радиус %s" % _number(row["radius"])
+			before += " · %s" % _number(now["radius"])
+		button.text = "%s\n%s\n%s\n%s" % [head, row["note"], after, before]
 		button.disabled = missing > 0

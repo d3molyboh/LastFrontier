@@ -1,12 +1,18 @@
 """Карта миссии и спрайты стен. Запуск:
     python art/maps.py [--draft] [--walls | --map] [миссия ...]
-Без миссий — bridges_south. Всё читается из data/balance.json.
+Без миссий — bridges_south. Всё читается из data/balance.json. Настроение каждой
+миссии — в THEMES.
 
 assets/maps/<миссия>.webp — земля, дорога, река, мосты, двор, окрестности и
 тени стен. Рендер x1.5 к zoom 1. В atlas.json: anchor — пиксель центра клетки
 (0, 0), scale = 1/1.5. Игра: левый верхний угол = to_screen(0,0) - anchor*scale*zoom.
 
-assets/walls/: wall_x, wall_y (сегмент на клетку), gate_post (ставится в
+assets/maps/<миссия>_rail_<n>.png: ближние перила моста отдельным спрайтом
+(рисуются поверх фигуры на мосту). В atlas.json: cell — клетка моста, depth —
+порядок рисования (x + y фигуры и стен), anchor — пиксель центра клетки.
+
+assets/walls/: wall_x, wall_y (сегмент на клетку), wall_corner (угол, плечи в
+сторону -x и +y), gate_post (ставится в
 gate+(0,±0.5)), gate_0..gate_3 (арка с решёткой в центре клетки ворот, по
 нарастанию урона). Порядок как в игре: дальний столб, арка, ближний столб.
 """
@@ -22,7 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kit  # noqa: E402
 import bpy  # noqa: E402
 import numpy as np  # noqa: E402
-from PIL import Image  # noqa: E402
+from PIL import Image, ImageDraw, ImageFilter  # noqa: E402
 from kit import PAL, Vector  # noqa: E402
 
 V = Vector
@@ -33,6 +39,64 @@ MAP_PPU = 92.0 * MAP_SCALE / math.sqrt(2.0)
 WALL_H = 0.46
 TEX = 72  # пикселей текстуры на клетку
 PAD_LO, PAD_X, PAD_Y = 19, 17, 19  # запас земли вокруг поля, клетки
+
+
+# ================================================================ настроения
+
+BASE_THEME = dict(
+    grass="#668a3c", grass_dark="#4a7034", grass_light="#8a9a48", grass_shade="#41662f",
+    far="#3d5a34", bank="#6d6a40", verge="#8d7a45",
+    road="#cfa96d", road_dark="#b88f57", road_light="#dfc088",
+    water=("#4fa9a3", "#2b8690", "#1d6275"),
+    pines=("#3f6b36", "#2f5a38"), leafy=("#4f7a34", "#6a8a35", "#8a8f38"),
+    bushes=("#3f6b36", "#4f7a34"), blades=("#58803a", "#8aa548"),
+    rocks=("#8c8f94", "#9a958a", "#767d8a"),
+    pine_bias=-0.05, rock_from=0.955, cliffs=0, dirt=0.0, leaves=(),
+    sun=("#ffe2bb", 3.5), sun_dir=None, fill=("#a9c4ff", 0.7), world=0.6,
+    tint=(1.0, 1.0, 1.0), edge=(20, 30, 44),
+)
+
+THEMES = {
+    "bridges_south": {},
+    "gates": dict(  # ранний вечер, осенняя рощица
+        grass="#7a8a3a", grass_dark="#5d7233", grass_light="#a89a44", grass_shade="#52662e",
+        far="#56552e", bank="#7a6a3c", verge="#97773f",
+        water=("#5a9e98", "#387c84", "#265a6c"),
+        pines=("#4c6a34", "#3c5c36"), leafy=("#bd7a30", "#c99f3c", "#94492e"),
+        bushes=("#b4662a", "#8a8a32"), blades=("#7a7c34", "#b4a040"),
+        pine_bias=0.3, leaves=("#d9782a", "#e8b232", "#b0452a"),
+        sun=("#ffcb8e", 3.6), sun_dir=(-1.0, -0.75, 0.72), world=0.55,
+        tint=(1.04, 0.99, 0.93), edge=(46, 28, 30),
+    ),
+    "bridges_north": dict(  # холоднее, скалы и ели
+        grass="#56784c", grass_dark="#3f6144", grass_light="#758c62", grass_shade="#36563e",
+        far="#33504a", bank="#646a58", verge="#77745a",
+        road="#bfa77e", road_dark="#a38a66", road_light="#d3c19a",
+        water=("#5796ae", "#33728f", "#214f70"),
+        pines=("#2c5548", "#3b6650"), leafy=("#54744c", "#2f5a4c", "#668266"),
+        bushes=("#35604a", "#577650"), blades=("#4c7050", "#809c70"),
+        rocks=("#8e97a4", "#a2a6ab", "#6f7a8c"),
+        pine_bias=-0.9, rock_from=0.88, cliffs=34,
+        sun=("#f4efe6", 3.2), fill=("#8fb0ff", 1.0), world=0.65,
+        tint=(0.95, 0.99, 1.06), edge=(16, 30, 54),
+    ),
+    "siege": dict(  # истоптанная земля, вражеский лагерь, закат
+        grass="#77783e", grass_dark="#5d6436", grass_light="#918646", grass_shade="#535a30",
+        far="#4a442e", bank="#70603e", verge="#8a6a42",
+        road="#bd935e", road_dark="#9d744a", road_light="#d0ab76",
+        water=("#5a9298", "#386e7c", "#264e64"),
+        pines=("#43582f", "#37503a"), leafy=("#8a7a30", "#a06a2c", "#6e6a32"),
+        bushes=("#5c6230", "#7a6c30"), blades=("#6c6a32", "#9a8a42"),
+        rocks=("#8a847e", "#968a7c", "#746e74"),
+        dirt=1.15,
+        sun=("#ffb472", 4.6), sun_dir=(-1.0, -0.8, 0.62), fill=("#a8a0ff", 1.05), world=0.7,
+        tint=(1.12, 1.0, 0.92), edge=(48, 18, 34),
+    ),
+}
+
+
+def theme(mission):
+    return dict(BASE_THEME, **THEMES.get(mission, {}))
 
 
 # ================================================================ разбор карты
@@ -216,7 +280,7 @@ def cobbles(fx, fy, size, rng):
     return (f2 - f1).astype(np.float32), best.astype(np.float32)
 
 
-def paint(lay, fl):
+def paint(lay, fl, th=BASE_THEME):
     """Возвращает словарь растров: ground, water (RGB 0..255) и поля расстояний."""
     fx, fy = fl.fx, fl.fy
     n_big, n_mid, n_small, n_fine = fl.noise(3.2), fl.noise(1.1), fl.noise(0.32), fl.noise(0.07)
@@ -224,34 +288,57 @@ def paint(lay, fl):
     out_d = lay.outside_dist(fx, fy)
 
     img = np.empty((fl.H, fl.W, 3), np.float32)
-    img[:] = rgb("#668a3c")
-    mix(img, "#4a7034", smooth(-0.05, 0.7, n_big))
-    mix(img, "#8a9a48", smooth(0.15, 0.85, n_mid) * 0.65)
-    mix(img, "#41662f", smooth(0.3, 0.8, -n_small) * 0.4)
+    img[:] = rgb(th["grass"])
+    mix(img, th["grass_dark"], smooth(-0.05, 0.7, n_big))
+    mix(img, th["grass_light"], smooth(0.15, 0.85, n_mid) * 0.65)
+    mix(img, th["grass_shade"], smooth(0.3, 0.8, -n_small) * 0.4)
+    if th["dirt"]:  # вытоптанные проплешины: только цвет, без рельефа
+        worn = smooth(-0.15, 0.55, fl.noise(1.7) + 0.45 * n_small + 0.2 * n_fine) * th["dirt"]
+        worn = np.maximum(worn, smooth(1.3, 0.5, fl.dist(lay.road_lines()) + 0.25 * n_edge) * th["dirt"])
+        mix(img, "#8a6a45", worn * 0.72)
+        mix(img, "#a3835a", worn * smooth(0.1, 0.8, n_mid) * 0.45)
+        img *= (1.0 - 0.22 * worn * smooth(0.55, 0.85, fl.noise(0.09, stretch=(2.5, 1.0))))[..., None]
     img *= (1.0 + 0.09 * n_fine + 0.04 * n_small)[..., None]
     # мазки травинок
     blades = fl.noise(0.035, stretch=(1.0, 4.0))
     img *= (1.0 + 0.08 * np.clip(blades * 1.6, -1, 1))[..., None]
 
-    # клетки поля: чередование тона и тонкая сетка
+    # клетки поля: тонкая сетка (тёмный шов и светлая кромка) и слабое чередование
     inside = (out_d <= 0.0).astype(np.float32)
     checker = ((np.floor(fx + 0.5) + np.floor(fy + 0.5)) % 2).astype(np.float32)
-    img *= (1.0 + inside * (checker * 0.085 - 0.03))[..., None]
-    gx = np.abs(((fx + 0.5) % 1.0) - 0.5)
-    gx = 0.5 - gx
-    gy = 0.5 - np.abs(((fy + 0.5) % 1.0) - 0.5)
-    ex = 0.5 - np.abs(((fx + 0.0) % 1.0) - 0.5)
-    ey = 0.5 - np.abs(((fy + 0.0) % 1.0) - 0.5)
-    del gx, gy
-    edge = np.minimum(ex, ey)  # расстояние до границы клетки
-    near = smooth(0.75, 0.0, out_d)
-    img *= (1.0 - 0.11 * smooth(0.045, 0.01, edge) * near)[..., None]
+    img *= (1.0 + inside * (checker * 0.09 - 0.032))[..., None]
+    ex = 0.5 - np.abs((fx % 1.0) - 0.5)
+    ey = 0.5 - np.abs((fy % 1.0) - 0.5)
+    # расстояние до границы клетки: границы лежат на полуцелых координатах
+    edge = 0.5 - np.maximum(ex, ey)
+    near = smooth(0.06, 0.0, out_d)
+    img *= (1.0 - 0.19 * smooth(0.042, 0.012, edge) * near)[..., None]
+    img *= (1.0 + 0.07 * np.exp(-((edge - 0.058) / 0.018) ** 2) * near)[..., None]
     # за полем темнее и глуше
     far = smooth(0.0, 1.6, out_d)
     lum = img.mean(axis=2)
-    mix(img, "#3d5a34", far * 0.45)
+    mix(img, th["far"], far * 0.45)
     img += (lum[..., None] - img) * (far * 0.18)[..., None]
     del lum
+
+    # опавшие листья под рощей
+    for i, color in enumerate(th["leaves"]):
+        spots = smooth(0.62, 0.86, fl.noise(0.075 + 0.006 * i))
+        mix(img, color, spots * smooth(0.5, 1.6, out_d) * smooth(-0.35, 0.45, fl.noise(1.4)) * 0.85)
+
+    # тропинка короткого прохода
+    if lay.shortcut:
+        xs_ = [c[0] for c in lay.shortcut]
+        ys_ = [c[1] for c in lay.shortcut]
+        pts = []
+        for i in range(25):
+            t = i / 24.0
+            y = min(ys_) - 0.8 + (max(ys_) - min(ys_) + 1.6) * t
+            pts.append((xs_[0] + 0.07 * math.sin(t * 11.0), y))
+        dp = fl.dist([pts]) + 0.05 * n_edge + 0.03 * n_small
+        mix(img, "#8f8040", smooth(0.3, 0.17, dp) * 0.75)
+        mix(img, "#c5a468", smooth(0.19, 0.11, dp) * 0.95)
+        mix(img, "#d9bd85", smooth(0.09, 0.0, dp) * smooth(-0.2, 0.6, n_small) * 0.8)
 
     # ---------------- река
     river = lay.river_lines()
@@ -262,7 +349,7 @@ def paint(lay, fl):
     drn = dr + 0.055 * n_edge + 0.035 * n_small
 
     # берег: галька и мокрый песок
-    mix(img, "#6d6a40", smooth(0.86, 0.66, dwn) * 0.8)
+    mix(img, th["bank"], smooth(0.86, 0.66, dwn) * 0.8)
     mix(img, "#a8946a", smooth(0.70, 0.56, dwn))
     seam, tone = cobbles(fx, fy, 0.085, fl.rng)
     shore = smooth(0.68, 0.56, dwn)
@@ -271,11 +358,11 @@ def paint(lay, fl):
     mix(img, "#2f4a44", smooth(0.45, 0.2, dwn))
 
     # обочина, полотно, колеи
-    mix(img, "#8d7a45", smooth(0.62, 0.45, drn) * 0.8)
+    mix(img, th["verge"], smooth(0.62, 0.45, drn) * 0.8)
     road = np.empty_like(img)
-    road[:] = rgb("#cfa96d")
-    mix(road, "#b88f57", smooth(-0.2, 0.7, n_mid))
-    mix(road, "#dfc088", smooth(0.1, 0.8, n_big) * 0.7)
+    road[:] = rgb(th["road"])
+    mix(road, th["road_dark"], smooth(-0.2, 0.7, n_mid))
+    mix(road, th["road_light"], smooth(0.1, 0.8, n_big) * 0.7)
     road *= (1.0 + 0.07 * n_fine + 0.05 * n_small)[..., None]
     rut = np.exp(-((dr + 0.025 * n_edge - 0.17) / 0.04) ** 2) * (0.7 + 0.3 * n_mid)
     mix(road, "#93693c", rut * 0.65)
@@ -323,9 +410,9 @@ def paint(lay, fl):
     # ---------------- вода
     depth = smooth(0.46, 0.0, dw)
     wat = np.empty_like(img)
-    wat[:] = rgb("#4fa9a3")
-    mix(wat, "#2b8690", smooth(0.1, 0.55, depth))
-    mix(wat, "#1d6275", smooth(0.55, 1.0, depth))
+    wat[:] = rgb(th["water"][0])
+    mix(wat, th["water"][1], smooth(0.1, 0.55, depth))
+    mix(wat, th["water"][2], smooth(0.55, 1.0, depth))
     wet = [p for line in river for p in line]
     along_y = True
     if wet:
@@ -435,10 +522,12 @@ def jag(ob, amount, seed):
     return ob
 
 
-def make_plants():
+def make_plants(th=BASE_THEME):
     trunk = kit.mat("#5c4027", "wood", grad=False)
-    greens = [kit.mat(c, "cloth", grad=False) for c in ("#3f6b36", "#2f5a38", "#4f7a34", "#6a8a35", "#8a8f38")]
-    rocks = [kit.mat(c, "stone", grad=False) for c in ("#8c8f94", "#9a958a", "#767d8a")]
+    pines = [kit.mat(c, "cloth", grad=False) for c in th["pines"]]
+    leaves = [kit.mat(c, "cloth", grad=False) for c in th["leafy"]]
+    bushes = [kit.mat(c, "cloth", grad=False) for c in th["bushes"]]
+    rocks = [kit.mat(c, "stone", grad=False) for c in th["rocks"]]
 
     def pine(mat, seed):
         def build(p):
@@ -481,13 +570,22 @@ def make_plants():
                 kit.tube([base, tip], [0.012, 0.001], mat, p, seg=4)
         return build
 
-    blade = kit.mat("#8aa548", "flat", grad=False)
-    blade_d = kit.mat("#58803a", "flat", grad=False)
+    blade = kit.mat(th["blades"][1], "flat", grad=False)
+    blade_d = kit.mat(th["blades"][0], "flat", grad=False)
+
+    def crag(p):
+        rng = random.Random(77)
+        for k, (x, y, r, h) in enumerate(((0, 0, 0.34, 0.95), (0.3, 0.12, 0.25, 0.6), (-0.26, 0.2, 0.22, 0.48),
+                                          (0.05, -0.3, 0.2, 0.36))):
+            jag(kit.cone(r, r * 0.35, h, (x, y, h / 2 - 0.04), rocks[k % 3], p,
+                         rot=(rng.uniform(-0.12, 0.12), rng.uniform(-0.12, 0.12), rng.uniform(0, 6)),
+                         seg=7, bevel=0.02), 0.16, 80 + k)
     return dict(
-        pine=[prototype("pine%d" % i, pine(greens[i % 2], 10 + i)) for i in range(3)],
-        leafy=[prototype("leafy%d" % i, leafy(greens[2 + i], 30 + i)) for i in range(3)],
+        pine=[prototype("pine%d" % i, pine(pines[i % 2], 10 + i)) for i in range(3)],
+        leafy=[prototype("leafy%d" % i, leafy(leaves[i], 30 + i)) for i in range(3)],
+        crag=[prototype("crag0", crag)],
         rock=[prototype("rock%d" % i, rock(rocks[i], 50 + i)) for i in range(3)],
-        bush=[prototype("bush%d" % i, bush(greens[(i * 2) % 4], 70 + i)) for i in range(2)],
+        bush=[prototype("bush%d" % i, bush(bushes[i], 70 + i)) for i in range(2)],
         tuft=[prototype("tuft%d" % i, tuft(blade if i else blade_d, 90 + i)) for i in range(2)],
         flower=[prototype("flower%d" % i, lambda p, c=c: [kit.sphere(0.022, (x, y, 0.035), kit.mat(c, "flat", grad=False), p, sub=1)
                                                           for x, y in ((0, 0), (0.09, 0.04), (0.03, -0.08))])
@@ -497,7 +595,11 @@ def make_plants():
     )
 
 
-def scatter(lay, fl, tx, height, pl):
+def in_enemy_camp(lay, x, y):
+    return x > lay.w - 0.2 and x < lay.w + 6.8 and -1.6 < y < lay.h + 0.8
+
+
+def scatter(lay, fl, tx, height, pl, th=BASE_THEME, siege=False):
     rng = random.Random(11)
     ya = lay.yard_area()
     cx, cy = (lay.w - 1) / 2.0, (lay.h - 1) / 2.0
@@ -517,6 +619,10 @@ def scatter(lay, fl, tx, height, pl):
             dw, dr = fl.at(tx["dw"], px, py), fl.at(tx["dr"], px, py)
             if out < 0.3 or dw < 0.68 or dr < 0.62 or in_yard(px, py, 0.35):
                 continue
+            if siege and in_enemy_camp(lay, px, py):
+                continue
+            if any(math.hypot(px - fx_, py - fy_) < 0.55 for fx_, fy_ in flag_spots(lay)):
+                continue
             front = (px - cx) + (py - cy) > 2.0 and (px > lay.w - 0.5 or py > lay.h - 0.5)
             keep = 2.3 if front else 1.1
             clump = float(fl.at(tx["n_mid"], px, py)) * 0.55 + float(fl.at(tx["n_big"], px, py)) * 0.7
@@ -524,10 +630,10 @@ def scatter(lay, fl, tx, height, pl):
             roll = rng.random()
             forest = min(1.0, max(0.0, (out - keep) / 3.2))
             if out > keep and dr > 1.05 and dw > 0.95 and roll < forest * (0.66 + clump * 0.75):
-                kind = "pine" if clump + rng.uniform(-0.3, 0.3) > -0.05 else "leafy"
+                kind = "pine" if clump + rng.uniform(-0.3, 0.3) > th["pine_bias"] else "leafy"
                 size = rng.uniform(0.72, 1.12) * (0.78 if front and out < 4.5 else 1.0)
                 place(rng.choice(pl[kind]), px, py, z, size, rng.uniform(0, 6.3), rng.uniform(0.9, 1.15))
-            elif roll > 0.955:
+            elif roll > th["rock_from"]:
                 place(rng.choice(pl["rock"]), px, py, z, rng.uniform(0.55, 1.35), rng.uniform(0, 6.3))
             elif roll > 0.875:
                 place(rng.choice(pl["bush"]), px, py, z, rng.uniform(0.6, 1.15), rng.uniform(0, 6.3))
@@ -536,6 +642,21 @@ def scatter(lay, fl, tx, height, pl):
             elif roll > 0.52:
                 place(rng.choice(pl["tuft"]), px, py, z, rng.uniform(0.9, 1.6), rng.uniform(0, 6.3))
         y += step
+    # скальные выходы за полем
+    crng = random.Random(23)
+    done = tries = 0
+    while done < th["cliffs"] and tries < 4000:
+        tries += 1
+        px = crng.uniform(-9, lay.w + 8)
+        py = crng.uniform(-9, lay.h + 8)
+        out = float(lay.outside_dist(np.float32(px), np.float32(py)))
+        front = (px - cx) + (py - cy) > 2.0 and (px > lay.w - 0.5 or py > lay.h - 0.5)
+        if out < (2.2 if front else 1.2) or out > 7 or fl.at(tx["dr"], px, py) < 1.1 or \
+                fl.at(tx["dw"], px, py) < 0.8 or in_yard(px, py, 0.9):
+            continue
+        done += 1
+        place(pl["crag"][0], px, py, height(px, py) - 0.05,
+              crng.uniform(0.8, 1.5) * (0.7 if front else 1.15), crng.uniform(0, 6.3))
     # редкие пучки у краёв клеток поля
     for gx in range(lay.w):
         for gy in range(lay.h):
@@ -569,29 +690,43 @@ def scatter(lay, fl, tx, height, pl):
 
 # ================================================================ мосты и двор
 
-def bridge(cell, along):
+def bridge(cell, along, part="all", at=None):
+    """part: "all" — мост, где ближние перила только отбрасывают тень;
+    "rail" — одни ближние перила (спрайт поверх фигур)."""
     rng = random.Random(cell[0] * 31 + cell[1])
     woods = [kit.mat(c, "wood", grad=False) for c in ("#a0744a", "#8a5f3a", "#b28658")]
     dark = kit.mat(PAL["wood_dark"], "wood", grad=False)
     stone = kit.mat("#878a92", "stone", grad=False)
-    g = kit.empty("bridge", loc=kit.W(cell[0], cell[1], 0),
+    near = -1 if along == (1, 0) else 1  # сторона перил, обращённая к камере
+    g = kit.empty("bridge", loc=kit.W(*(at or cell), 0),
                   rot=(0, 0, 0.0 if along == (1, 0) else D(-90)))
+    deck = part == "all"
     for i in range(10):
         x = -0.63 + i * 0.14
-        kit.box((0.128, 0.98 + rng.uniform(-0.03, 0.03), 0.05), (x, rng.uniform(-0.012, 0.012), 0.035),
-                rng.choice(woods), g, rot=(0, 0, D(rng.uniform(-1.5, 1.5))), bevel=0.012)
+        width, dy, turn = 0.98 + rng.uniform(-0.03, 0.03), rng.uniform(-0.012, 0.012), D(rng.uniform(-1.5, 1.5))
+        wood = rng.choice(woods)
+        if deck:
+            kit.box((0.128, width, 0.05), (x, dy, 0.035), wood, g, rot=(0, 0, turn), bevel=0.012)
     for s in (1, -1):
-        kit.box((1.36, 0.08, 0.1), (0, s * 0.42, -0.025), dark, g)
+        rail = []
         for x in (-0.6, -0.2, 0.2, 0.6):
-            kit.box((0.075, 0.075, 0.25), (x, s * 0.47, 0.15), dark, g, bevel=0.018)
-            kit.sphere(0.045, (x, s * 0.47, 0.29), woods[2], g, sub=2)
-        kit.box((1.24, 0.05, 0.05), (0, s * 0.47, 0.235), woods[2], g, bevel=0.015)
-        kit.box((1.22, 0.035, 0.035), (0, s * 0.47, 0.14), woods[0], g)
-        for x in (-0.68, 0.68):
-            kit.box((0.2, 0.17, 0.16), (x, s * 0.5, 0.0), stone, g, rot=(0, 0, D(rng.uniform(-9, 9))), bevel=0.05)
-    for x in (-0.3, 0.3):
-        kit.cyl(0.055, 0.34, (x, -0.38, -0.14), dark, g, seg=8)
-        kit.cyl(0.055, 0.34, (x, 0.38, -0.14), dark, g, seg=8)
+            rail.append(kit.box((0.075, 0.075, 0.25), (x, s * 0.47, 0.15), dark, g, bevel=0.018))
+            rail.append(kit.sphere(0.045, (x, s * 0.47, 0.29), woods[2], g, sub=2))
+        rail.append(kit.box((1.24, 0.05, 0.05), (0, s * 0.47, 0.235), woods[2], g, bevel=0.015))
+        rail.append(kit.box((1.22, 0.035, 0.035), (0, s * 0.47, 0.14), woods[0], g))
+        for ob in rail:
+            if deck and s == near:
+                ob.visible_camera = False
+            elif not deck and s != near:
+                bpy.data.objects.remove(ob)
+        if deck:
+            kit.box((1.36, 0.08, 0.1), (0, s * 0.42, -0.025), dark, g)
+            for x in (-0.68, 0.68):
+                kit.box((0.2, 0.17, 0.16), (x, s * 0.5, 0.0), stone, g, rot=(0, 0, D(rng.uniform(-9, 9))), bevel=0.05)
+    if deck:
+        for x in (-0.3, 0.3):
+            kit.cyl(0.055, 0.34, (x, -0.38, -0.14), dark, g, seg=8)
+            kit.cyl(0.055, 0.34, (x, 0.38, -0.14), dark, g, seg=8)
 
 
 def crate(p, loc, size, angle):
@@ -644,8 +779,9 @@ def tent(p, loc, color, angle, s=1.0):
                 kit.mat(PAL["gold"], "cloth"), g, plane="xz")
 
 
-def campfire(p, loc):
+def campfire(p, loc, s=1.0):
     g = kit.empty("fire", p, loc)
+    g.scale = (s, s, s)
     stone = kit.mat("#7c7f87", "stone")
     for i in range(8):
         a = i * math.pi / 4
@@ -661,8 +797,21 @@ def campfire(p, loc):
         kit.cone(r, 0, h, (x, y, 0.03 + h / 2), m, g, seg=8)
 
 
+def palisade(p, a, b, seed=1, color="#7a5434", tall=0.38, skip=None):
+    rng = random.Random(seed)
+    wood = kit.mat(color, "wood")
+    n = max(1, int(math.hypot(b[0] - a[0], b[1] - a[1]) / 0.19))
+    for i in range(n + 1):
+        x, y = a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n
+        if skip and skip(x, y):
+            continue
+        h = tall * rng.uniform(0.9, 1.1)
+        kit.cyl(0.075, h, kit.W(x, y, h / 2), wood, p, seg=8)
+        kit.cone(0.075, 0.0, 0.14, kit.W(x, y, h + 0.07), wood, p, seg=8)
+
+
 def camp(lay):
-    """Лагерь за стеной: палатки снаружи поля, припасы вдоль двора."""
+    """Свой лагерь за стеной. Всё крупное стоит за краем поля (x < -0.5)."""
     ya = lay.yard_area()
     if not ya or lay.yard[0] != 0:
         return
@@ -673,12 +822,22 @@ def camp(lay):
     def at(x, y):
         return kit.W(x, y, 0.0)
 
+    if ya[3] - ya[2] < 6:  # маленький двор первой миссии
+        tent(root, at(-1.65, ya[2] + 1.05), PAL["blue"], D(8), 1.0)
+        tent(root, at(-1.65, ya[3] - 0.95), "#b0503c", D(-10), 1.0)
+        campfire(root, at(-0.95, gy + 0.1))
+        for x, y, size in ((-0.85, ya[2] + 0.6, 0.24), (-0.85, ya[3] - 0.45, 0.24), (-1.12, ya[3] - 0.35, 0.17)):
+            crate(root, at(x, y), size, rng.uniform(0, 1.5))
+        barrel(root, at(-0.82, ya[2] + 0.95))
+        barrel(root, at(-0.8, ya[3] - 0.85), 0.9)
+        palisade(root, (ya[0] - 0.05, ya[2] + 0.1), (ya[0] - 0.05, ya[3] - 0.1))
+        return
     ys = [y for y in (ya[2] + 1.1, ya[2] + 2.9, ya[3] - 3.0, ya[3] - 1.1) if abs(y - gy) > 1.0]
     for i, y in enumerate(ys):
         tent(root, at(-1.55 - 0.15 * (i % 2), y), PAL["blue"] if i % 2 == 0 else "#b0503c",
              D(rng.uniform(-14, 14)), 1.0)
     for y in (ya[2] + 0.45, ya[2] + 2.0, ya[3] - 2.0, ya[3] - 0.45):
-        x = rng.uniform(-0.32, -0.18)
+        x = rng.uniform(-0.82, -0.72)
         if abs(y - gy) < 0.9:
             continue
         crate(root, at(x, y), 0.24, rng.uniform(0, 1.5))
@@ -690,14 +849,138 @@ def camp(lay):
     campfire(root, at(-0.95, gy + 1.75))
     barrel(root, at(-1.1, gy + 0.85))
     barrel(root, at(-0.92, gy + 0.98), 0.85)
-    for i in range(int((ya[3] - ya[2]) / 0.2)):  # частокол на краю двора
-        y = ya[2] + 0.1 + i * 0.2
-        if abs(y - gy) < 0.65:
-            continue
-        h = rng.uniform(0.34, 0.42)
-        wood = kit.mat("#7a5434", "wood")
-        kit.cyl(0.075, h, at(ya[0] - 0.05, y) + V((0, 0, h / 2)), wood, root, seg=8)
-        kit.cone(0.075, 0.0, 0.12, at(ya[0] - 0.05, y) + V((0, 0, h + 0.06)), wood, root, seg=8)
+    palisade(root, (ya[0] - 0.05, ya[2] + 0.1), (ya[0] - 0.05, ya[3] - 0.1),
+             skip=lambda x, y: abs(y - gy) < 0.65)
+
+
+# ---------------------------------------------------------------- враг
+
+def flag_spots(lay):
+    """Пара точек по бокам дороги у каждого входа, сразу за краем поля."""
+    spots = []
+    for r in lay.roads:
+        a, b = r[0], r[1]
+        d = (int(np.sign(b[0] - a[0])), int(np.sign(b[1] - a[1])))
+        for s in (-0.66, 0.66):
+            spots.append((a[0] - d[0] * 0.62 - d[1] * s, a[1] - d[1] * 0.62 + d[0] * s))
+    return spots
+
+
+def enemy_flag(p, loc, tall=0.95, s=1.0):
+    g = kit.empty("flag", p, loc, (0, 0, D(45)))
+    g.scale = (s, s, s)
+    pole = kit.mat(PAL["wood_dark"], "wood", grad=False)
+    red = kit.mat("#c13a28", "cloth", grad=False)
+    kit.cyl(0.028, tall, (0, 0, tall / 2), pole, g, seg=8)
+    kit.sphere(0.045, (0, 0, tall + 0.02), kit.mat(PAL["iron"], "iron", grad=False), g, sub=2)
+    kit.extrude([(0.02, tall - 0.04), (0.42, tall - 0.08), (0.3, tall - 0.2), (0.42, tall - 0.34),
+                 (0.02, tall - 0.32)], 0.02, (0, 0, 0), red, g, plane="xz")
+    kit.sphere(0.045, (0.16, -0.012, tall - 0.18), kit.mat("#e8c25a", "matte", grad=False), g,
+               scale=(1, 0.3, 1), sub=2)
+    for x, y in ((0.07, 0.0), (-0.05, 0.05), (-0.03, -0.06)):
+        kit.sphere(0.055, (x, y, 0.02), kit.mat("#80858f", "stone", grad=False), g, scale=(1, 1, 0.7), sub=1)
+
+
+def enemy_tent(p, loc, angle, s=1.0, color="#8e3628"):
+    cloth = kit.mat(color, "cloth")
+    band = kit.mat("#3a2b28", "cloth")
+    dark = kit.mat("#1d1614", "flat")
+    pole = kit.mat(PAL["wood_dark"], "wood")
+    g = kit.empty("etent", p, loc, (0, 0, angle))
+    g.scale = (s, s, s)
+    kit.cyl(0.46, 0.26, (0, 0, 0.13), cloth, g, seg=8)
+    kit.cyl(0.475, 0.07, (0, 0, 0.245), band, g, seg=8)
+    kit.cone(0.56, 0.03, 0.46, (0, 0, 0.51), cloth, g, seg=8)
+    kit.cone(0.21, 0.02, 0.17, (0, 0, 0.68), band, g, seg=8)
+    kit.extrude([(-0.14, 0.0), (0.14, 0.0), (0.0, 0.27)], 0.02, (0.43, 0, 0), dark, g)
+    kit.cyl(0.018, 0.3, (0, 0, 0.86), pole, g, seg=6)
+    kit.extrude([(0.0, 1.01), (0.22, 0.96), (0.0, 0.89)], 0.012, (0, 0, 0),
+                kit.mat("#c13a28", "cloth"), g, plane="xz")
+
+
+def stakes(p, x, y, length, seed):
+    """Рогатки: перекрещённые колья."""
+    wood = kit.mat("#6b472c", "wood")
+    for i in range(int(length / 0.26)):
+        yy = y + i * 0.26
+        for s in (1, -1):
+            kit.capsule(kit.W(x - 0.17 * s, yy, 0.0), kit.W(x + 0.17 * s, yy, 0.34), 0.035, 0.012, wood, p)
+    kit.capsule(kit.W(x, y - 0.1, 0.17), kit.W(x, y + length - 0.2, 0.17), 0.035, 0.035, wood, p)
+
+
+def enemy_camp(lay, fl, tx):
+    """Осадный лагерь за полем со стороны входов. Возвращает точки костров."""
+    root = kit.empty("enemy")
+    rng = random.Random(41)
+    W_ = lay.w
+
+    def clear(x, y, m):
+        return fl.at(tx["dr"], x, y) > m
+
+    for x, y, s in ((15.0, -0.4, 1.0), (16.7, 0.3, 0.9), (14.3, 2.9, 1.15), (15.9, 3.7, 1.0), (14.4, 5.2, 1.05),
+                    (16.4, 5.6, 0.95), (15.1, 9.2, 1.0), (17.6, 2.2, 0.9), (17.8, 7.9, 0.95), (13.9, -1.3, 0.85),
+                    (17.5, 4.3, 0.85)):
+        x += W_ - 13
+        if clear(x, y, 0.95):
+            enemy_tent(root, kit.W(x, y, 0), D(150 + rng.uniform(-30, 30)), s,
+                       rng.choice(("#8e3628", "#7a2e24", "#9c4a30")))
+    road = lambda x, y: not clear(x, y, 0.85)
+    palisade(root, (W_ + 0.25, 2.25), (W_ + 0.25, 5.75), 5, "#5e4030", 0.34, road)
+    for y0, y1 in ((-1.3, -0.1), (8.3, 9.5)):
+        palisade(root, (W_ + 0.2, y0), (W_ + 0.2, y1), 6, "#5e4030", 0.34, road)
+    stakes(root, W_ - 0.02 + 0.85, 2.5, 1.0, 1)
+    stakes(root, W_ + 0.85, 4.6, 1.0, 2)
+    fires = []
+    for x, y in ((14.0, 4.0), (15.5, 1.7), (15.6, 6.6), (14.2, 8.9), (17.0, 3.2)):
+        x += W_ - 13
+        if clear(x, y, 0.75):
+            campfire(root, kit.W(x, y, 0), 1.6)
+            fires.append((x, y))
+    for x, y in ((13.6, 3.3), (14.9, 4.5), (15.4, 7.9), (14.6, 1.6), (16.2, 2.0)):
+        x += W_ - 13
+        if clear(x, y, 0.7):
+            crate(root, kit.W(x, y, 0), 0.22, rng.uniform(0, 1.5))
+            barrel(root, kit.W(x + 0.1, y + 0.3, 0), 0.9)
+    for x, y in ((14.3, 2.0), (13.6, 5.55), (15.0, 0.6), (16.6, 6.8)):
+        x += W_ - 13
+        if clear(x, y, 0.7):
+            enemy_flag(root, kit.W(x, y, 0), 1.25, 1.15)
+    # пни вырубленной рощи
+    bark, cut = kit.mat("#5c4027", "wood"), kit.mat("#c79c66", "wood")
+    for _ in range(90):
+        x, y = rng.uniform(W_, W_ + 7), rng.uniform(-3, lay.h + 2)
+        if clear(x, y, 0.75) and (in_enemy_camp(lay, x, y)):
+            r = rng.uniform(0.06, 0.1)
+            kit.cyl(r, 0.1, kit.W(x, y, 0.05), bark, root, seg=8)
+            kit.cyl(r * 0.85, 0.02, kit.W(x, y, 0.11), cut, root, seg=8)
+    return fires
+
+
+def smoke(img, points, seed=9):
+    """Отсвет и мягкий дым костров поверх готовой карты: points — пиксели огня."""
+    rng = random.Random(seed)
+    a = np.asarray(img.convert("RGB")).astype(np.float32)
+    for px, py in points:
+        x0, y0 = max(0, int(px) - 90), max(0, int(py) - 60)
+        part = a[y0:y0 + 120, x0:x0 + 180]
+        ys, xs = np.mgrid[y0:y0 + part.shape[0], x0:x0 + part.shape[1]].astype(np.float32)
+        glow = np.exp(-(((xs - px) / 38.0) ** 2 + ((ys - py) / 24.0) ** 2))
+        part += glow[..., None] * np.array([70, 32, 4], np.float32)
+    out = Image.fromarray(np.clip(a + 0.5, 0, 255).astype(np.uint8), "RGB").convert("RGBA")
+    for px, py in points:
+        puff = Image.new("L", out.size, 0)
+        d = ImageDraw.Draw(puff)
+        for i in range(10):
+            t = i / 9.0
+            r = 8 + 25 * t
+            x = px + 60 * t ** 1.5 + rng.uniform(-6, 6)
+            y = py - 22 - 130 * t + rng.uniform(-5, 5)
+            d.ellipse([x - r, y - r * 0.8, x + r, y + r * 0.8], fill=int(215 * (1 - t * 0.7)))
+        puff = puff.filter(ImageFilter.GaussianBlur(6))
+        col = Image.new("RGBA", out.size, (150, 128, 124, 0))
+        col.putalpha(puff)
+        out.alpha_composite(col)
+    return out.convert("RGB")
 
 
 # ================================================================ стены и ворота
@@ -744,6 +1027,35 @@ def wall(parent, axis, seed=2):
             loc = (t, s * 0.175) if axis == "x" else (s * 0.175, t)
             size = (0.24, 0.12, 0.15) if axis == "x" else (0.12, 0.24, 0.15)
             kit.box(size, (loc[0], loc[1], WALL_H + 0.12), rng.choice(mats), parent, bevel=0.025)
+
+
+def wall_corner(parent, seed=4):
+    """Угол: плечи от центра клетки в сторону -x и +y поля, торцы по границе клетки."""
+    rng = random.Random(seed)
+    t = 0.21
+    core = kit.mat("#545a68", "stone")
+
+    def arm(axis, lo, hi):
+        mid, half = (lo + hi) / 2, (hi - lo) / 2
+        g = kit.empty("arm", parent, (mid, 0, 0) if axis == "x" else (0, mid, 0))
+        hx, hy = (half, t) if axis == "x" else (t, half)
+        sx, sy = (0.0, 1.0) if axis == "x" else (1.0, 0.0)
+        kit.box((2 * hx - 0.04, 2 * hy - 0.04, WALL_H - 0.03), (0, 0, (WALL_H - 0.03) / 2), core, g, bevel=0)
+        course(g, 0.055, 0.11, hx + 0.04 * sx, hy + 0.04 * sy, axis, rng, 0.5)
+        for i in range(3):
+            course(g, 0.11 + 0.117 * i + 0.058, 0.117, hx, hy, axis, rng, 0.5 if i % 2 else 0.0)
+        course(g, WALL_H + 0.025, 0.05, hx + 0.035 * sx, hy + 0.035 * sy, axis, rng, 0.0, 0.5)
+
+    arm("x", -0.5, t)        # плечо -x вместе с угловым квадратом
+    arm("y", -0.5, -t)       # плечо +y поля = -Y мира
+    mats = stone_mats()
+    top = WALL_H + 0.12
+    for s in (1, -1):
+        kit.box((0.2, 0.12, 0.15), (-0.27, s * 0.175, top), rng.choice(mats), parent, bevel=0.025)
+        kit.box((0.12, 0.2, 0.15), (s * 0.175, -0.36, top), rng.choice(mats), parent, bevel=0.025)
+    # угловая тумба чуть выше зубцов
+    kit.box((0.3, 0.3, 0.2), (0.075, 0.075, WALL_H + 0.14), mats[0], parent, bevel=0.03)
+    kit.box((0.36, 0.36, 0.055), (0.075, 0.075, WALL_H + 0.265), mats[2], parent, bevel=0.02)
 
 
 def banner(p, loc, rot):
@@ -860,6 +1172,7 @@ def gate_span(parent, state):
 WALL_PARTS = {
     "wall_x": lambda p: wall(p, "x"),
     "wall_y": lambda p: wall(p, "y"),
+    "wall_corner": wall_corner,
     "gate_post": gate_post,
     "gate_0": lambda p: gate_span(p, 0),
     "gate_1": lambda p: gate_span(p, 1),
@@ -902,53 +1215,91 @@ def shadow_walls(lay):
             not ((x, y - 1) in cells or (x, y + 1) in cells)
         h = WALL_H + 0.16
         slab(x, y, (1.0, 0.02, h) if along_x else (0.02, 1.0, h), h / 2)
+    # только столбы: они стоят всегда. Арки в тени нет, чтобы она не выдавала
+    # целые ворота, когда спрайт уже разбит.
     gx, gy = lay.gate
     for s in (-0.5, 0.5):
-        slab(gx, gy + s, (0.3, 0.02, 1.2), 0.6)
-        slab(gx, gy + s, (0.02, 0.26, 1.2), 0.6)
-    slab(gx, gy, (0.02, 0.72, 0.34), 0.91)
+        slab(gx, gy + s, (0.26, 0.02, 1.0), 0.5)
+        slab(gx, gy + s, (0.02, 0.22, 1.0), 0.5)
     for ob in casters:
         ob.visible_camera = False
 
 
-def vignette(img, lay, anchor):
+def post(img, lay, anchor, th, offset=(0, 0), full=SIZE):
+    """Тон настроения и затемнение краёв. offset — где кусок лежит на карте."""
     a = np.asarray(img.convert("RGB")).astype(np.float32)
     h, w = a.shape[:2]
     ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
+    xs += offset[0]
+    ys += offset[1]
     # центр поля на картинке
     fcx, fcy = (lay.w - 1) / 2.0, (lay.h - 1) / 2.0
     cx = anchor[0] + (fcx - fcy) * 46 * MAP_SCALE
     cy = anchor[1] + (fcx + fcy) * 23 * MAP_SCALE
-    r = np.hypot((xs - cx) / (w * 0.5), (ys - cy) / (h * 0.55))
+    r = np.hypot((xs - cx) / (full[0] * 0.5), (ys - cy) / (full[1] * 0.55))
     k = smooth(0.62, 1.3, r)
+    a *= np.array(th["tint"], np.float32)
     a *= (1.0 - 0.5 * k)[..., None]
-    a += (np.array([20, 30, 44], np.float32) - a) * (k * 0.16)[..., None]
+    a += (np.array(th["edge"], np.float32) - a) * (k * 0.16)[..., None]
     return Image.fromarray(np.clip(a + 0.5, 0, 255).astype(np.uint8), "RGB")
+
+
+def lights(th, samples):
+    """Сцена со светом настроения."""
+    kit.init(samples=samples, sun=th["sun"][1], fill=th["fill"][1], rim=0.7, world=th["world"])
+    bpy.data.objects["sun"].data.color = kit.srgb(th["sun"][0])
+    bpy.data.objects["fill"].data.color = kit.srgb(th["fill"][0])
+    if th["sun_dir"]:  # низкое солнце: длиннее тени
+        bpy.data.objects["sun"].rotation_euler = V(th["sun_dir"]).normalized().to_track_quat("Z", "Y").to_euler()
+
+
+def render_rails(mission, lay, th, anchor, draft=False):
+    """Ближние перила мостов. Возвращает [(n, клетка, along, картинка, опора)]."""
+    out = []
+    for n, (cell, along) in enumerate(sorted(lay.bridges.items())):
+        lights(th, 16 if draft else 48)
+        bridge(cell, along, part="rail", at=(0, 0))
+        size, mid = (320, 260), (160, 160)
+        kit.frame(*size, mid, ppu=MAP_PPU)
+        img = kit.grade(kit.render(), saturation=1.0, gain=1.04)
+        at = (anchor[0] + (cell[0] - cell[1]) * 46 * MAP_SCALE, anchor[1] + (cell[0] + cell[1]) * 23 * MAP_SCALE)
+        toned = post(img, lay, anchor, th, offset=(at[0] - mid[0], at[1] - mid[1]))
+        toned.putalpha(img.getchannel("A"))
+        out.append((n, cell, along, toned, mid))
+    return out
 
 
 def render_map(mission, draft=False):
     with open(os.path.join(kit.ROOT, "data", "balance.json"), encoding="utf-8") as f:
         lay = Layout(json.load(f)["missions"][mission]["map"])
+    th = theme(mission)
+    siege = mission == "siege"
     start = time.time()
     k = 0.5 if draft else 1.0
-    kit.init(samples=8 if draft else 32, sun=3.5, fill=0.7, rim=0.7, world=0.6)
+    lights(th, 8 if draft else 24)
     sc = bpy.context.scene
     sc.render.use_persistent_data = False
     fl = Field(lay)
-    tx = paint(lay, fl)
+    tx = paint(lay, fl, th)
     print("текстуры %.0f с" % (time.time() - start), flush=True)
     height = make_height(lay, fl, tx)
     ground_mesh(fl, image_material("ground", tx["ground"]), height, 8, "ground")
     ground_mesh(fl, image_material("water", tx["water"], rough=0.28, spec=0.35), lambda x, y: -0.095, 1, "water")
-    scatter(lay, fl, tx, height, make_plants())
+    scatter(lay, fl, tx, height, make_plants(th), th, siege)
     for cell, along in lay.bridges.items():
         bridge(cell, along)
     camp(lay)
-    for x, y in lay.shortcut:  # тропа из плоских камней
-        rng = random.Random(x * 7 + y)
-        for i in range(5):
-            jag(kit.sphere(rng.uniform(0.09, 0.13), kit.W(x + rng.uniform(-0.25, 0.25), y - 0.4 + 0.2 * i, 0.0),
-                           kit.mat("#b7ab8c", "stone", grad=False), scale=(1.1, 1, 0.18), sub=2), 0.15, i)
+    ya = lay.yard_area()
+    # стена, загибающаяся у ворот первой миссии, продолжается за полем
+    if lay.walls and ya and ya[0] < -1.0:
+        for x, y in lay.walls:
+            if x == 0 and (1, y) in lay.walls:
+                for i in (1, 2):
+                    wall(kit.empty("wx", loc=kit.W(-i, y, 0)), "x", seed=2 + i)
+    root = kit.empty("flags")
+    for x, y in flag_spots(lay):
+        enemy_flag(root, kit.W(x, y, height(x, y)))
+    fires = enemy_camp(lay, fl, tx) if siege else []
     shadow_walls(lay)
     ax = round(SIZE[0] / 2 - ((lay.w - 1) - (lay.h - 1)) / 2.0 * 46 * MAP_SCALE)
     ay = round(SIZE[1] / 2 + 14 * MAP_SCALE - ((lay.w - 1) + (lay.h - 1)) / 2.0 * 23 * MAP_SCALE)
@@ -959,15 +1310,29 @@ def render_map(mission, draft=False):
     img = kit.grade(kit.render(), saturation=1.0, gain=1.04)
     if draft:
         img = img.resize(SIZE, Image.LANCZOS)
-    img = vignette(img, lay, (ax, ay))
+    img = post(img, lay, (ax, ay), th)
+    if fires:
+        pts = [kit.project(kit.W(x, y, 0.15)) for x, y in fires]
+        img = smoke(img, [(px / k, py / k) for px, py in pts])
+    rails = render_rails(mission, lay, th, (ax, ay), draft)
     path = os.path.join(kit.ASSETS, "maps", mission + ".webp")
     if draft:
         path = "/tmp/art_preview/%s_draft.webp" % mission
+        for _, cell, _, rail, mid in rails:
+            at = (ax + (cell[0] - cell[1]) * 46 * MAP_SCALE - mid[0], ay + (cell[0] + cell[1]) * 23 * MAP_SCALE - mid[1])
+            img.paste(rail, (int(round(at[0])), int(round(at[1]))), rail)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     img.save(path, quality=88, method=5)
     if not draft:
         kit.atlas_put("maps/" + mission, {"file": "maps/%s.webp" % mission, "size": list(SIZE),
                                           "anchor": [ax, ay], "scale": round(1.0 / MAP_SCALE, 6)})
+        for n, cell, along, rail, mid in rails:
+            key = "maps/%s_rail_%d" % (mission, n)
+            sheet, meta = kit.pack_sheet([[rail]], mid)
+            meta.update(scale=round(1.0 / MAP_SCALE, 6), cell=list(cell),
+                        depth=cell[0] + cell[1] + 0.5)
+            kit.save_png(sheet, key + ".png")
+            kit.atlas_put(key, meta)
     print("карта %s: %.0f с -> %s" % (mission, time.time() - start, path))
 
 

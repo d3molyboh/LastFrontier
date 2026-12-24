@@ -9,23 +9,30 @@ const Painter = preload("res://game/hero_bar.gd")
 
 const NAMES: Dictionary = {"taunt": "Вызов", "shield": "Щит", "smoke": "Дым", "volley": "Залп",
 	"repair": "Ремонт"}
-const PORTRAIT_SIZE := Vector2(72.0, 72.0)
-const ABILITY_SIZE := Vector2(64.0, 72.0)
+const PORTRAIT_SIZE := Vector2(76.0, 76.0)
+const ABILITY_SIZE := Vector2(72.0, 76.0)
 const GAP: int = 6
-const CAPTION_SIZE: int = 15
+const ROW_GAP: int = 4
+const CAPTION_SIZE: int = 18
 const HINT_TIME: float = 1.6
 const FLASH_TIME: float = 0.3
 # Ниже этой доли здоровья портрет мигает красным.
 const DANGER_SHARE: float = 0.3
 
 
+# Круглый портрет: дуга и число здоровья, рамка выбранного, павший — серый.
 class PortraitButton extends Button:
+	# Дуга здоровья: снизу разрыв под число.
+	const ARC_FROM: float = PI * 0.75
+	const ARC_SWEEP: float = PI * 1.5
 	var type: String
 	var share: float = 1.0
 	var selected: bool = false
 	var dead: bool = false
 	# Сила красной подсветки 0…1.
 	var alarm: float = 0.0
+	var value: String = ""
+	var regen: String = ""
 
 	func show_state(p_share: float, p_selected: bool, p_dead: bool, p_alarm: float) -> void:
 		if share != p_share or selected != p_selected or dead != p_dead or alarm != p_alarm:
@@ -35,28 +42,57 @@ class PortraitButton extends Button:
 			alarm = p_alarm
 			queue_redraw()
 
+	func show_numbers(p_value: String, p_regen: String) -> void:
+		if value != p_value or regen != p_regen:
+			value = p_value
+			regen = p_regen
+			queue_redraw()
+
 	func _draw() -> void:
-		var full := Rect2(Vector2.ZERO, size)
-		draw_style_box(UiTheme.box(Color("23232e"), UiTheme.PANEL_EDGE, 2, 0.0), full)
-		Painter.portrait(self, type, Rect2(4, 3, size.x - 8, size.y - 16))
-		var line := Rect2(6, size.y - 11, size.x - 12, 6)
-		draw_rect(line.grow(1.0), Color(0.04, 0.04, 0.06))
-		var color: Color = Color("6fc1ff") if share >= DANGER_SHARE else UiTheme.DANGER
-		draw_rect(Rect2(line.position, Vector2(line.size.x * clampf(share, 0.0, 1.0), 6)), color)
+		var c: Vector2 = size * 0.5
+		var radius: float = size.x * 0.5 - 2.0
+		draw_circle(c, radius, Color("17181d"), true, -1.0, true)
+		draw_circle(c, radius - 7.0, Color("5b6b86") if not dead else Color("44454c"), true, -1.0, true)
+		Painter.portrait(self, type, Rect2(c - Vector2.ONE * (radius - 7.0),
+			Vector2.ONE * (radius - 7.0) * 2.0), Color(0.45, 0.45, 0.48) if dead else Color.WHITE)
 		if dead:
-			draw_rect(full.grow(-2.0), Color(0.35, 0.35, 0.38, 0.75))
-			for ends: Array in [[Vector2(16, 14), Vector2(56, 54)], [Vector2(56, 14), Vector2(16, 54)]]:
-				draw_line(ends[0], ends[1], Color("141218"), 9.0, true)
-				draw_line(ends[0], ends[1], Color("d8d4cc"), 4.0, true)
+			draw_circle(c, radius - 7.0, Color(0.32, 0.32, 0.35, 0.6), true, -1.0, true)
+			for ends: Array in [[Vector2(-15, -17), Vector2(15, 11)], [Vector2(15, -17), Vector2(-15, 11)]]:
+				draw_line(c + ends[0], c + ends[1], Color("141218"), 8.0, true)
+				draw_line(c + ends[0], c + ends[1], Color("d8d4cc"), 4.0, true)
 		elif alarm > 0.0:
-			draw_rect(full.grow(-2.0), Color(0.9, 0.15, 0.1, 0.35 * alarm))
-			draw_rect(full.grow(-2.0), Color(1.0, 0.25, 0.2, alarm), false, 4.0)
-		if selected:
-			draw_rect(full.grow(1.0), Color("ffe08a"), false, 4.0)
+			draw_circle(c, radius - 7.0, Color(0.9, 0.15, 0.1, 0.4 * alarm), true, -1.0, true)
+		draw_arc(c, radius - 3.5, ARC_FROM, ARC_FROM + ARC_SWEEP, 40, Color("07070a"), 6.0, true)
+		var color: Color = UiTheme.HP_BLUE if share >= DANGER_SHARE else UiTheme.DANGER
+		if share > 0.0 and not dead:
+			draw_arc(c, radius - 3.5, ARC_FROM, ARC_FROM + ARC_SWEEP * clampf(share, 0.0, 1.0), 40,
+				color, 4.5, true)
+		var ring: Color = Color("ffe08a") if selected else Color("9a7438")
+		if alarm > 0.0 and not dead:
+			ring = ring.lerp(Color("ff4a3a"), alarm)
+		draw_arc(c, radius + 0.5, 0.0, TAU, 48, ring, 4.0 if selected else 2.0, true)
+		_text(value, size.y - 2.0, UiTheme.TEXT, true)
+		if regen != "":
+			_text(regen, 17.0, UiTheme.GOOD, false)
+
+	func _text(text: String, baseline: float, color: Color, plate: bool) -> void:
+		if text == "":
+			return
+		var font: Font = UiTheme.FONT_BOLD
+		var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+		var at := Vector2((size.x - width) * 0.5, baseline)
+		if plate:
+			draw_style_box(UiTheme.box(Color(0.05, 0.05, 0.07, 0.92), Color("9a7438"), 1, 0.0),
+				Rect2(at.x - 5.0, baseline - 18.0, width + 10.0, 22.0))
+		else:
+			draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 6, Color("0d130a"))
+		draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, color)
 
 
-# Значок способности, подпись, заливка восстановления и секунды.
+# Значок способности, подпись, круговая заливка восстановления и секунды.
 class AbilityButton extends Button:
+	const ICON_AT := Vector2(36.0, 28.0)
+	const ICON_RADIUS: float = 22.0
 	var ability: String
 	var caption: Label
 	# Доля готовности 0…1.
@@ -69,14 +105,18 @@ class AbilityButton extends Button:
 		ability = p_ability
 		custom_minimum_size = ABILITY_SIZE
 		focus_mode = Control.FOCUS_NONE
-		for state: String in ["normal", "hover", "pressed", "disabled"]:
-			var fill: Color = Color("3a3a40") if state == "disabled" else Color("7a4f22")
-			var edge: Color = UiTheme.PANEL_EDGE if state == "disabled" else UiTheme.ACCENT
-			add_theme_stylebox_override(state, UiTheme.box(fill, edge, 2, 0.0))
+		for state: String in ["normal", "hover"]:
+			add_theme_stylebox_override(state, UiTheme.skin("button", 0.0, 20.0))
+		add_theme_stylebox_override("pressed", UiTheme.skin("button_pressed", 0.0, 20.0))
+		add_theme_stylebox_override("disabled", UiTheme.skin("button_disabled", 0.0, 20.0))
+		UiTheme.add_press_feel(self)
 		caption = UiTheme.label(NAMES[ability], CAPTION_SIZE)
+		caption.add_theme_font_override("font", UiTheme.FONT_BOLD)
+		caption.add_theme_color_override("font_outline_color", Color(0.08, 0.04, 0.02, 0.85))
+		caption.add_theme_constant_override("outline_size", 4)
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		caption.position = Vector2(0, 49)
-		caption.size = Vector2(ABILITY_SIZE.x, 20)
+		caption.position = Vector2(0, 50)
+		caption.size = Vector2(ABILITY_SIZE.x, 22)
 		add_child(caption)
 
 	func show_state(p_share: float, p_active: bool, p_seconds: int, p_disabled: bool) -> void:
@@ -89,28 +129,37 @@ class AbilityButton extends Button:
 		if active != p_active:
 			active = p_active
 			# Действующая способность — яркая, хотя повторно нажать нельзя.
-			if active:
-				add_theme_stylebox_override("disabled",
-					UiTheme.box(Color("8d6a24"), Color("ffe08a"), 4, 0.0))
-			else:
-				add_theme_stylebox_override("disabled",
-					UiTheme.box(Color("3a3a40"), UiTheme.PANEL_EDGE, 2, 0.0))
+			add_theme_stylebox_override("disabled",
+				UiTheme.skin("button_primary" if active else "button_disabled", 0.0, 20.0))
 		caption.add_theme_color_override("font_color",
 			UiTheme.TEXT if active or not disabled else UiTheme.TEXT_DIM)
 		queue_redraw()
 
 	func _draw() -> void:
+		draw_circle(ICON_AT, ICON_RADIUS, Color(0.06, 0.06, 0.08, 0.6), true, -1.0, true)
+		Painter.ability_icon(self, ability, ICON_AT,
+			Color(1, 1, 1, 0.45) if seconds > 0 or disabled else Color.WHITE)
+		# Оставшееся восстановление — тёмный сектор по часовой стрелке.
+		var shade := Color(0.02, 0.03, 0.06, 0.68)
+		if share <= 0.005:
+			draw_circle(ICON_AT, ICON_RADIUS, shade, true, -1.0, true)
+		elif share < 0.99:
+			var points := PackedVector2Array([ICON_AT])
+			for i in range(33):
+				var angle: float = -PI / 2.0 + TAU * (share + (1.0 - share) * i / 32.0)
+				points.append(ICON_AT + Vector2.from_angle(angle) * ICON_RADIUS)
+			draw_colored_polygon(points, shade)
 		if share < 1.0:
-			draw_rect(Rect2(3, 3, (size.x - 6) * share, size.y - 6), Color(0.45, 0.75, 1.0, 0.2))
-			draw_rect(Rect2(5, size.y - 6, (size.x - 10) * share, 3), Color("6fc1ff"))
-		Painter.ability_icon(self, ability, Vector2(size.x * 0.5, 27.0),
-			Color(1, 1, 1, 0.3) if seconds > 0 or disabled else Color.WHITE)
+			draw_arc(ICON_AT, ICON_RADIUS, -PI / 2.0, -PI / 2.0 + TAU * share, 40, UiTheme.HP_BLUE,
+				3.0, true)
+		if active:
+			draw_arc(ICON_AT, ICON_RADIUS + 1.0, 0.0, TAU, 40, Color("ffe08a"), 3.0, true)
 		if seconds > 0:
-			var font: Font = ThemeDB.fallback_font
-			draw_string_outline(font, Vector2(0, 36), str(seconds), HORIZONTAL_ALIGNMENT_CENTER,
-				size.x, 26, 6, Color("141218"))
-			draw_string(font, Vector2(0, 36), str(seconds), HORIZONTAL_ALIGNMENT_CENTER, size.x, 26,
-				Color("ffe08a") if active else UiTheme.TEXT)
+			var font: Font = UiTheme.FONT_BOLD
+			draw_string_outline(font, Vector2(0, ICON_AT.y + 10.0), str(seconds),
+				HORIZONTAL_ALIGNMENT_CENTER, size.x, 28, 7, Color("141218"))
+			draw_string(font, Vector2(0, ICON_AT.y + 10.0), str(seconds), HORIZONTAL_ALIGNMENT_CENTER,
+				size.x, 28, Color("ffe08a") if active else UiTheme.TEXT)
 
 
 var main: Node
@@ -125,17 +174,30 @@ var _flash: Dictionary = {}
 var _clock: float = 0.0
 
 
-# Портрет героя в рамке rect. Пока фигура из простых форм; позже здесь будет текстура.
-static func portrait(canvas: CanvasItem, type: String, rect: Rect2) -> void:
-	var scale_value: float = rect.size.y / 70.0
-	canvas.draw_set_transform(Vector2(rect.get_center().x - 2.0, rect.end.y - 2.0), 0.0,
+# Портрет героя в круге, вписанном в rect: значок portrait_<тип> или прежняя фигура.
+static func portrait(canvas: CanvasItem, type: String, rect: Rect2,
+		tint: Color = Color.WHITE) -> void:
+	var texture: Texture2D = UiTheme.icon("portrait_" + type)
+	if texture != null:
+		var points := PackedVector2Array()
+		var uvs := PackedVector2Array()
+		for i in range(32):
+			var direction: Vector2 = Vector2.from_angle(TAU * i / 32.0)
+			points.append(rect.get_center() + direction * rect.size.x * 0.5)
+			uvs.append(Vector2(0.5, 0.5) + direction * 0.5)
+		canvas.draw_colored_polygon(points, tint, uvs, texture)
+		return
+	var scale_value: float = rect.size.y / 74.0
+	canvas.draw_set_transform(Vector2(rect.get_center().x - 2.0, rect.end.y - 6.0), 0.0,
 		Vector2.ONE * scale_value)
 	UnitsView.draw_figure(canvas, "hero" if type == "guardian" else type)
 	canvas.draw_set_transform(Vector2.ZERO)
 
 
-# Значок-заглушка способности около точки at.
+# Значок способности около точки at: ability_<имя> или простой рисунок.
 static func ability_icon(c: CanvasItem, ability: String, at: Vector2, tint: Color) -> void:
+	if UiTheme.draw_icon(c, "ability_" + ability, Rect2(at - Vector2(21, 21), Vector2(42, 42)), tint):
+		return
 	var light: Color = Color("f2e9d8") * tint
 	var gold: Color = Color("e8c14d") * tint
 	match ability:
@@ -166,7 +228,7 @@ func setup(p_main: Node) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	column = VBoxContainer.new()
-	column.add_theme_constant_override("separation", GAP)
+	column.add_theme_constant_override("separation", ROW_GAP)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(column)
 	hint = PanelContainer.new()
@@ -205,6 +267,7 @@ func _rebuild() -> void:
 		for state: String in ["normal", "hover", "pressed", "disabled"]:
 			face.add_theme_stylebox_override(state, StyleBoxEmpty.new())
 		face.pressed.connect(main.battle_input.select_hero.bind(hero.id))
+		UiTheme.add_press_feel(face)
 		row.add_child(face)
 		portraits[hero.id] = face
 	for name: String in main.sim.abilities:
@@ -253,6 +316,9 @@ func _process(delta: float) -> void:
 			alarm = maxf(alarm, 0.25 + 0.75 * absf(sin(_clock * 6.0)))
 		portraits[id].show_state(share, hero.alive and main.ui_state["selected_hero_id"] == id,
 			not hero.alive, alarm)
+		var healing: bool = hero.alive and hero.regen_active and sim.phase != "finished"
+		portraits[id].show_numbers("%d/%d" % [ceili(hero.hp), int(hero.max_hp)] if hero.alive
+			else "пал", "+%s/с" % String.num(hero.regen, 2).replace(".", ",") if healing else "")
 	for name: String in buttons:
 		_fill(buttons[name], name)
 	var margins: Dictionary = UiTheme.safe_margins(get_viewport())

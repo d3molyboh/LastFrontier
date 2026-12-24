@@ -252,6 +252,50 @@ func test_lane_warnings_on_screen() -> void:
 		await _stop()
 
 
+# Шаг идёт по пройденному пути, удержанный не накрывает героя, павший враг оставляет след.
+func test_unit_animation() -> void:
+	await _start("gates")
+	main.set_process(false)
+	var view: Node2D = main.units_view
+	var sim: RefCounted = main.sim
+	sim.start_wave()
+	sim.spawn_enemy("infantry", 2.0)
+	var enemy: RefCounted = sim.enemies[0]
+	var from: float = enemy.dist
+	for i in range(30):
+		view.snapshot()
+		sim.step()
+		view.after_step()
+		view.advance(sim.DT)
+	await _frames(1)
+	assert_near(view._walked[enemy.id], enemy.dist - from, 0.01, "путь для шага")
+	assert_true(view._dirs.has(enemy.id), "направление выбрано")
+	var key := "units/infantry"
+	var walking: int = view._frame_of(key, "infantry", enemy.id, true)
+	assert_true(walking != main.field_view.sprites.column(key, "idle"), "идёт")
+	view._walked[enemy.id] += view.STRIDE["infantry"] * 0.5
+	assert_true(view._frame_of(key, "infantry", enemy.id, true) != walking, "кадр сменился")
+	view._attack[enemy.id] = view.ATTACK_TIME * 0.6
+	var attack: Array = main.field_view.sprites.entry(key)["anims"]["attack"]
+	var col: int = view._frame_of(key, "infantry", enemy.id, false)
+	assert_true(col >= attack[0] and col < attack[0] + attack[1], "кадр удара")
+	sim.resolve_damage([Helpers.hit("enemy", enemy.id, 9999.0)])
+	main._dispatch_events()
+	assert_eq(view._corpses.size(), 1)
+	view.advance(view.CORPSE_TIME + 0.1)
+	assert_eq(view._corpses.size(), 0)
+	await _stop()
+
+
+# Листы выгружаются вместе со сценой боя.
+func test_sheets_released_with_battle() -> void:
+	await _start("gates")
+	var cache: WeakRef = weakref(main.field_view.sprites)
+	await _stop()
+	await _frames(1)
+	assert_true(cache.get_ref() == null, "кэш спрайтов остался")
+
+
 # 20 секунд боя с кадрами: отрисовка всех фигур и эффектов без ошибок.
 func test_every_mission_runs() -> void:
 	for mission: String in MISSIONS:

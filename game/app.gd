@@ -6,6 +6,7 @@ const ProfileStore = preload("res://save/profile_store.gd")
 const ChapterMap = preload("res://game/chapter_map.gd")
 const ItemChoice = preload("res://game/item_choice.gd")
 const ChapterFinal = preload("res://game/chapter_final.gd")
+const UiTheme = preload("res://game/ui_theme.gd")
 const BATTLE_SCENE: PackedScene = preload("res://game/main.tscn")
 
 const DEFAULT_PROFILE := "user://profile.json"
@@ -100,6 +101,7 @@ func _show(next: Control) -> void:
 	screen = next
 	add_child(screen)
 	screen.setup(self)
+	UiTheme.fade_in(screen)
 
 
 func _drop_screen() -> void:

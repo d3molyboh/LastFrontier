@@ -13,11 +13,13 @@ const PANEL_WIDTH: float = 640.0
 # Ниже этой высоты экрана показатели встают в две колонки.
 const TWO_COLUMNS_BELOW: float = 900.0
 const FADE_TIME: float = 0.2
+# Вид шапки по исходу: победа торжественно, поражение спокойно.
+const BANNERS: Dictionary = {"victory": "banner_victory", "hero_dead": "banner_victory",
+	"defeat": "banner_defeat"}
 
 
 # Форма значка различает исходы без цвета: звезда, башня, разрушенные ворота.
 class OutcomeIcon extends Control:
-	const Palette = preload("res://game/ui_theme.gd")
 	var kind: String = "victory"
 
 	func _init() -> void:
@@ -32,11 +34,16 @@ class OutcomeIcon extends Control:
 		var c: Vector2 = size * 0.5
 		match kind:
 			"victory":
+				# Лучи за звездой.
+				for i in range(12):
+					var direction: Vector2 = Vector2.from_angle(i * TAU / 12.0)
+					draw_line(c + direction * 24.0, c + direction * (46.0 if i % 2 == 0 else 38.0),
+						Color(UiTheme.GOLD, 0.45), 3.0, true)
 				var star := PackedVector2Array()
 				for i in range(10):
 					var radius: float = 30.0 if i % 2 == 0 else 13.0
 					star.append(c + Vector2.from_angle(-PI / 2.0 + i * PI / 5.0) * radius)
-				draw_colored_polygon(star, Palette.GOLD)
+				draw_colored_polygon(star, UiTheme.GOLD)
 			"hero_dead":
 				var stone := Color("b7bfcc")
 				draw_rect(Rect2(c + Vector2(-17, -14), Vector2(34, 42)), stone)
@@ -48,14 +55,15 @@ class OutcomeIcon extends Control:
 				# Две разошедшиеся половины ворот.
 				draw_colored_polygon(PackedVector2Array([c + Vector2(-28, -26), c + Vector2(-4, -26),
 					c + Vector2(-12, -8), c + Vector2(-3, 8), c + Vector2(-10, 28), c + Vector2(-28, 28)]),
-					Palette.DANGER)
+					UiTheme.DANGER)
 				draw_colored_polygon(PackedVector2Array([c + Vector2(8, -26), c + Vector2(28, -22),
 					c + Vector2(24, 30), c + Vector2(4, 28), c + Vector2(11, 8), c + Vector2(2, -8)]),
-					Palette.DANGER)
+					UiTheme.DANGER)
 
 
 var main: Node
 var panel: PanelContainer
+var banner: PanelContainer
 var last_header: Label
 var icon: OutcomeIcon
 var title_label: Label
@@ -105,27 +113,29 @@ func setup(p_main: Node) -> void:
 func _build() -> void:
 	panel = PanelContainer.new()
 	panel.custom_minimum_size.x = PANEL_WIDTH
+	panel.add_theme_stylebox_override("panel", UiTheme.skin("panel", 18.0))
 	_center.add_child(panel)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 10)
+	column.add_theme_constant_override("separation", 8)
 	panel.add_child(column)
 
 	last_header = _centered("Последний итог", UiTheme.FONT_SMALL, UiTheme.TEXT_DIM)
 	column.add_child(last_header)
+	banner = PanelContainer.new()
+	column.add_child(banner)
 	var head := HBoxContainer.new()
 	head.alignment = BoxContainer.ALIGNMENT_CENTER
-	head.add_theme_constant_override("separation", 16)
-	column.add_child(head)
+	head.add_theme_constant_override("separation", 28)
+	banner.add_child(head)
 	icon = OutcomeIcon.new()
 	head.add_child(icon)
 	var names := VBoxContainer.new()
 	names.alignment = BoxContainer.ALIGNMENT_CENTER
 	head.add_child(names)
-	title_label = UiTheme.label("", UiTheme.FONT_BIG)
+	title_label = UiTheme.title("", 38)
 	names.add_child(title_label)
 	outcome_label = UiTheme.label()
 	names.add_child(outcome_label)
-	column.add_child(HSeparator.new())
 
 	columns = GridContainer.new()
 	columns.add_theme_constant_override("h_separation", 24)
@@ -145,8 +155,10 @@ func _build() -> void:
 	xp_bar = ProgressBar.new()
 	xp_bar.show_percentage = false
 	xp_bar.custom_minimum_size.y = 28
-	xp_bar.add_theme_stylebox_override("background", UiTheme.box(Color("101015"), UiTheme.PANEL_EDGE, 1, 0.0))
-	xp_bar.add_theme_stylebox_override("fill", UiTheme.box(UiTheme.HERO_BLUE, UiTheme.HERO_BLUE, 0, 0.0))
+	xp_bar.add_theme_stylebox_override("background",
+		UiTheme.box(Color("101015"), UiTheme.ACCENT, 1, 0.0))
+	xp_bar.add_theme_stylebox_override("fill",
+		UiTheme.box(UiTheme.HERO_BLUE, UiTheme.HERO_BLUE, 0, 0.0))
 	progress.add_child(xp_bar)
 	xp_bar_label = _centered("", UiTheme.FONT_SMALL, UiTheme.TEXT)
 	xp_bar_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -154,7 +166,7 @@ func _build() -> void:
 	xp_bar.add_child(xp_bar_label)
 
 	level_up_panel = PanelContainer.new()
-	level_up_panel.add_theme_stylebox_override("panel", UiTheme.box(Color("22361f"), UiTheme.GOOD, 2, 8.0))
+	level_up_panel.add_theme_stylebox_override("panel", UiTheme.skin("banner_good", 8.0))
 	column.add_child(level_up_panel)
 	level_up_label = _centered("", UiTheme.FONT_SMALL, UiTheme.TEXT)
 	# Длинные числа переносятся, а не расширяют панель.
@@ -169,6 +181,7 @@ func _build() -> void:
 	action_button = UiTheme.button("Сыграть снова", 280)
 	action_button.pressed.connect(_on_action)
 	map_button = UiTheme.button("На карту", 280)
+	UiTheme.make_primary(map_button)
 	map_button.pressed.connect(func() -> void: map_requested.emit())
 	for button: Button in [action_button, map_button]:
 		button.custom_minimum_size.y = 64.0
@@ -231,8 +244,10 @@ func _fill(record: Dictionary) -> void:
 	if record.get("result", "") == "victory":
 		kind = "victory" if record.get("hero_alive", false) else "hero_dead"
 	icon.set_kind(kind)
+	banner.add_theme_stylebox_override("panel", UiTheme.skin(BANNERS[kind], 14.0))
 	title_label.text = {"victory": "Победа", "hero_dead": "Победа · страж пал", "defeat": "Поражение"}[kind]
-	title_label.add_theme_color_override("font_color", UiTheme.DANGER if kind == "defeat" else UiTheme.GOLD)
+	title_label.add_theme_color_override("font_color",
+		UiTheme.TEXT if kind == "defeat" else UiTheme.GOLD)
 	outcome_label.text = {"victory": "Страж выстоял", "hero_dead": "Ворота удержаны башнями",
 		"defeat": "Ворота разрушены"}[kind]
 

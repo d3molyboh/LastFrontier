@@ -29,12 +29,14 @@ func setup(p_main: Node) -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UiTheme.skin("panel", 24.0))
 	center.add_child(panel)
 	var pages := VBoxContainer.new()
 	panel.add_child(pages)
 
 	menu = _page(pages, "Пауза")
 	resume_button = _button(menu, "Продолжить", close)
+	UiTheme.make_primary(resume_button)
 	restart_button = _button(menu, "Начать заново", _show_page.bind(true))
 	last_button = _button(menu, "Последний итог", _show_last)
 	# Бой прерывается: исхода нет, прогресс не пишется.
@@ -55,7 +57,7 @@ func _page(parent: Control, title_text: String) -> VBoxContainer:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 12)
 	parent.add_child(column)
-	var title: Label = UiTheme.label(title_text, UiTheme.FONT_BIG)
+	var title: Label = UiTheme.title(title_text)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(title)
 	return column
@@ -88,6 +90,7 @@ func open() -> void:
 	if not visible:
 		_show_page(false)
 		last_button.visible = not main.store.last_result.is_empty()
+		UiTheme.fade_in(self)
 	show()
 
 

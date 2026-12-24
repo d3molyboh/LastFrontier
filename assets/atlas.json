@@ -1,4 +1,419 @@
 {
+ "chapter/map": {
+  "file": "chapter/map.webp",
+  "size": [
+   2400,
+   1080
+  ],
+  "nodes": {
+   "gates": [
+    534,
+    567
+   ],
+   "bridges": [
+    1210,
+    550
+   ],
+   "siege": [
+    1900,
+    535
+   ],
+   "bridge_north": [
+    1205,
+    335
+   ],
+   "bridge_south": [
+    1190,
+    765
+   ]
+  }
+ },
+ "icons/ability_repair": {
+  "frame": [
+   160,
+   160
+  ],
+  "anchor": [
+   80,
+   80
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/ability_repair.png"
+ },
+ "icons/ability_shield": {
+  "frame": [
+   160,
+   160
+  ],
+  "anchor": [
+   80,
+   80
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/ability_shield.png"
+ },
+ "icons/ability_smoke": {
+  "frame": [
+   160,
+   160
+  ],
+  "anchor": [
+   80,
+   80
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/ability_smoke.png"
+ },
+ "icons/ability_taunt": {
+  "frame": [
+   160,
+   160
+  ],
+  "anchor": [
+   80,
+   80
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/ability_taunt.png"
+ },
+ "icons/ability_volley": {
+  "frame": [
+   160,
+   160
+  ],
+  "anchor": [
+   80,
+   80
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/ability_volley.png"
+ },
+ "icons/item_banner": {
+  "frame": [
+   160,
+   160
+  ],
+  "anchor": [
+   80,
+   80
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/item_banner.png"
+ },
+ "icons/item_heavy_shield": {
+  "frame": [
+   160,
+   160
+  ],
+  "anchor": [
+   80,
+   80
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/item_heavy_shield.png"
+ },
+ "icons/item_scout_boots": {
+  "frame": [
+   160,
+   160
+  ],
+  "anchor": [
+   80,
+   80
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/item_scout_boots.png"
+ },
+ "icons/item_siege_horn": {
+  "frame": [
+   160,
+   160
+  ],
+  "anchor": [
+   80,
+   80
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/item_siege_horn.png"
+ },
+ "icons/item_smoke_cloak": {
+  "frame": [
+   160,
+   160
+  ],
+  "anchor": [
+   80,
+   80
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/item_smoke_cloak.png"
+ },
+ "icons/item_spare_crossbow": {
+  "frame": [
+   160,
+   160
+  ],
+  "anchor": [
+   80,
+   80
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/item_spare_crossbow.png"
+ },
+ "icons/link": {
+  "frame": [
+   160,
+   160
+  ],
+  "anchor": [
+   80,
+   80
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/link.png"
+ },
+ "icons/portrait_archer": {
+  "frame": [
+   256,
+   256
+  ],
+  "anchor": [
+   128,
+   128
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/portrait_archer.png"
+ },
+ "icons/portrait_engineer": {
+  "frame": [
+   256,
+   256
+  ],
+  "anchor": [
+   128,
+   128
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/portrait_engineer.png"
+ },
+ "icons/portrait_guardian": {
+  "frame": [
+   256,
+   256
+  ],
+  "anchor": [
+   128,
+   128
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/portrait_guardian.png"
+ },
+ "icons/res_gate": {
+  "frame": [
+   160,
+   160
+  ],
+  "anchor": [
+   80,
+   80
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/res_gate.png"
+ },
+ "icons/res_gold": {
+  "frame": [
+   160,
+   160
+  ],
+  "anchor": [
+   80,
+   80
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/res_gold.png"
+ },
+ "icons/res_wave": {
+  "frame": [
+   160,
+   160
+  ],
+  "anchor": [
+   80,
+   80
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/res_wave.png"
+ },
+ "icons/res_xp": {
+  "frame": [
+   160,
+   160
+  ],
+  "anchor": [
+   80,
+   80
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/res_xp.png"
+ },
+ "icons/unit_infantry": {
+  "frame": [
+   128,
+   128
+  ],
+  "anchor": [
+   64,
+   64
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/unit_infantry.png"
+ },
+ "icons/unit_knight": {
+  "frame": [
+   128,
+   128
+  ],
+  "anchor": [
+   64,
+   64
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/unit_knight.png"
+ },
+ "icons/unit_ram": {
+  "frame": [
+   128,
+   128
+  ],
+  "anchor": [
+   64,
+   64
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/unit_ram.png"
+ },
+ "icons/unit_runner": {
+  "frame": [
+   128,
+   128
+  ],
+  "anchor": [
+   64,
+   64
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/unit_runner.png"
+ },
+ "icons/unit_sapper": {
+  "frame": [
+   128,
+   128
+  ],
+  "anchor": [
+   64,
+   64
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "icons/unit_sapper.png"
+ },
+ "maps/bridges_north": {
+  "file": "maps/bridges_north.webp",
+  "size": [
+   2760,
+   1350
+  ],
+  "anchor": [
+   1242,
+   351
+  ],
+  "scale": 0.666667
+ },
+ "maps/bridges_north_rail_0": {
+  "frame": [
+   97,
+   75
+  ],
+  "anchor": [
+   81,
+   36
+  ],
+  "scale": 0.666667,
+  "columns": 1,
+  "directions": 1,
+  "cell": [
+   8,
+   1
+  ],
+  "depth": 9.5,
+  "file": "maps/bridges_north_rail_0.png"
+ },
+ "maps/bridges_north_rail_1": {
+  "frame": [
+   97,
+   75
+  ],
+  "anchor": [
+   81,
+   36
+  ],
+  "scale": 0.666667,
+  "columns": 1,
+  "directions": 1,
+  "cell": [
+   8,
+   7
+  ],
+  "depth": 15.5,
+  "file": "maps/bridges_north_rail_1.png"
+ },
  "maps/bridges_south": {
   "file": "maps/bridges_south.webp",
   "size": [
@@ -10,6 +425,596 @@
    351
   ],
   "scale": 0.666667
+ },
+ "maps/bridges_south_rail_0": {
+  "frame": [
+   97,
+   75
+  ],
+  "anchor": [
+   81,
+   36
+  ],
+  "scale": 0.666667,
+  "columns": 1,
+  "directions": 1,
+  "cell": [
+   10,
+   1
+  ],
+  "depth": 11.5,
+  "file": "maps/bridges_south_rail_0.png"
+ },
+ "maps/bridges_south_rail_1": {
+  "frame": [
+   97,
+   75
+  ],
+  "anchor": [
+   81,
+   36
+  ],
+  "scale": 0.666667,
+  "columns": 1,
+  "directions": 1,
+  "cell": [
+   10,
+   7
+  ],
+  "depth": 17.5,
+  "file": "maps/bridges_south_rail_1.png"
+ },
+ "maps/gates": {
+  "file": "maps/gates.webp",
+  "size": [
+   2760,
+   1350
+  ],
+  "anchor": [
+   1242,
+   351
+  ],
+  "scale": 0.666667
+ },
+ "maps/siege": {
+  "file": "maps/siege.webp",
+  "size": [
+   2760,
+   1350
+  ],
+  "anchor": [
+   1242,
+   351
+  ],
+  "scale": 0.666667
+ },
+ "towers/ballista_1_base": {
+  "frame": [
+   161,
+   105
+  ],
+  "anchor": [
+   69,
+   58
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "family": "ballista",
+  "level": 1,
+  "muzzle_lift": 20.0,
+  "file": "towers/ballista_1_base.png"
+ },
+ "towers/ballista_1_weapon": {
+  "frame": [
+   172,
+   139
+  ],
+  "anchor": [
+   86,
+   102
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 16,
+  "anims": {
+   "aim": [
+    0,
+    1
+   ],
+   "attack": [
+    1,
+    1
+   ]
+  },
+  "family": "ballista",
+  "level": 1,
+  "muzzle_lift": 20.0,
+  "file": "towers/ballista_1_weapon.png"
+ },
+ "towers/ballista_2_base": {
+  "frame": [
+   181,
+   116
+  ],
+  "anchor": [
+   84,
+   67
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "family": "ballista",
+  "level": 2,
+  "muzzle_lift": 24.4,
+  "file": "towers/ballista_2_base.png"
+ },
+ "towers/ballista_2_weapon": {
+  "frame": [
+   186,
+   135
+  ],
+  "anchor": [
+   93,
+   108
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 16,
+  "anims": {
+   "aim": [
+    0,
+    1
+   ],
+   "attack": [
+    1,
+    1
+   ]
+  },
+  "family": "ballista",
+  "level": 2,
+  "muzzle_lift": 24.4,
+  "file": "towers/ballista_2_weapon.png"
+ },
+ "towers/ballista_3_base": {
+  "frame": [
+   186,
+   130
+  ],
+  "anchor": [
+   85,
+   77
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "family": "ballista",
+  "level": 3,
+  "muzzle_lift": 30.1,
+  "file": "towers/ballista_3_base.png"
+ },
+ "towers/ballista_3_weapon": {
+  "frame": [
+   198,
+   135
+  ],
+  "anchor": [
+   99,
+   117
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 16,
+  "anims": {
+   "aim": [
+    0,
+    1
+   ],
+   "attack": [
+    1,
+    1
+   ]
+  },
+  "family": "ballista",
+  "level": 3,
+  "muzzle_lift": 30.1,
+  "file": "towers/ballista_3_weapon.png"
+ },
+ "towers/ballista_4_base": {
+  "frame": [
+   198,
+   143
+  ],
+  "anchor": [
+   92,
+   89
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "family": "ballista",
+  "level": 4,
+  "muzzle_lift": 36.3,
+  "file": "towers/ballista_4_base.png"
+ },
+ "towers/ballista_4_weapon": {
+  "frame": [
+   200,
+   142
+  ],
+  "anchor": [
+   100,
+   137
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 16,
+  "anims": {
+   "aim": [
+    0,
+    1
+   ],
+   "attack": [
+    1,
+    1
+   ]
+  },
+  "family": "ballista",
+  "level": 4,
+  "muzzle_lift": 36.3,
+  "file": "towers/ballista_4_weapon.png"
+ },
+ "towers/ballista_rapid_base": {
+  "frame": [
+   167,
+   146
+  ],
+  "anchor": [
+   72,
+   97
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "family": "ballista",
+  "level": 5,
+  "muzzle_lift": 29.9,
+  "file": "towers/ballista_rapid_base.png"
+ },
+ "towers/ballista_rapid_weapon": {
+  "frame": [
+   162,
+   135
+  ],
+  "anchor": [
+   81,
+   121
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 16,
+  "anims": {
+   "aim": [
+    0,
+    1
+   ],
+   "attack": [
+    1,
+    1
+   ]
+  },
+  "family": "ballista",
+  "level": 5,
+  "muzzle_lift": 29.9,
+  "file": "towers/ballista_rapid_weapon.png"
+ },
+ "towers/ballista_siege_base": {
+  "frame": [
+   204,
+   169
+  ],
+  "anchor": [
+   93,
+   111
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "family": "ballista",
+  "level": 5,
+  "muzzle_lift": 44.8,
+  "file": "towers/ballista_siege_base.png"
+ },
+ "towers/ballista_siege_weapon": {
+  "frame": [
+   220,
+   152
+  ],
+  "anchor": [
+   110,
+   148
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 16,
+  "anims": {
+   "aim": [
+    0,
+    1
+   ],
+   "attack": [
+    1,
+    1
+   ]
+  },
+  "family": "ballista",
+  "level": 5,
+  "muzzle_lift": 44.8,
+  "file": "towers/ballista_siege_weapon.png"
+ },
+ "towers/catapult_1_base": {
+  "frame": [
+   163,
+   110
+  ],
+  "anchor": [
+   71,
+   63
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "family": "catapult",
+  "level": 1,
+  "muzzle_lift": 42.9,
+  "file": "towers/catapult_1_base.png"
+ },
+ "towers/catapult_1_weapon": {
+  "frame": [
+   150,
+   157
+  ],
+  "anchor": [
+   75,
+   123
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 16,
+  "anims": {
+   "aim": [
+    0,
+    1
+   ],
+   "attack": [
+    1,
+    1
+   ]
+  },
+  "family": "catapult",
+  "level": 1,
+  "muzzle_lift": 42.9,
+  "file": "towers/catapult_1_weapon.png"
+ },
+ "towers/catapult_2_base": {
+  "frame": [
+   178,
+   123
+  ],
+  "anchor": [
+   83,
+   74
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "family": "catapult",
+  "level": 2,
+  "muzzle_lift": 46.5,
+  "file": "towers/catapult_2_base.png"
+ },
+ "towers/catapult_2_weapon": {
+  "frame": [
+   152,
+   167
+  ],
+  "anchor": [
+   76,
+   132
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 16,
+  "anims": {
+   "aim": [
+    0,
+    1
+   ],
+   "attack": [
+    1,
+    1
+   ]
+  },
+  "family": "catapult",
+  "level": 2,
+  "muzzle_lift": 46.5,
+  "file": "towers/catapult_2_weapon.png"
+ },
+ "towers/catapult_3_base": {
+  "frame": [
+   188,
+   125
+  ],
+  "anchor": [
+   87,
+   72
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "family": "catapult",
+  "level": 3,
+  "muzzle_lift": 73.1,
+  "file": "towers/catapult_3_base.png"
+ },
+ "towers/catapult_3_weapon": {
+  "frame": [
+   210,
+   225
+  ],
+  "anchor": [
+   105,
+   193
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 16,
+  "anims": {
+   "aim": [
+    0,
+    1
+   ],
+   "attack": [
+    1,
+    1
+   ]
+  },
+  "family": "catapult",
+  "level": 3,
+  "muzzle_lift": 73.1,
+  "file": "towers/catapult_3_weapon.png"
+ },
+ "towers/catapult_4_base": {
+  "frame": [
+   198,
+   145
+  ],
+  "anchor": [
+   92,
+   91
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "family": "catapult",
+  "level": 4,
+  "muzzle_lift": 63.0,
+  "file": "towers/catapult_4_base.png"
+ },
+ "towers/catapult_4_weapon": {
+  "frame": [
+   164,
+   175
+  ],
+  "anchor": [
+   82,
+   167
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 16,
+  "anims": {
+   "aim": [
+    0,
+    1
+   ],
+   "attack": [
+    1,
+    1
+   ]
+  },
+  "family": "catapult",
+  "level": 4,
+  "muzzle_lift": 63.0,
+  "file": "towers/catapult_4_weapon.png"
+ },
+ "towers/catapult_blast_base": {
+  "frame": [
+   194,
+   145
+  ],
+  "anchor": [
+   90,
+   91
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "family": "catapult",
+  "level": 5,
+  "muzzle_lift": 63.0,
+  "file": "towers/catapult_blast_base.png"
+ },
+ "towers/catapult_blast_weapon": {
+  "frame": [
+   172,
+   174
+  ],
+  "anchor": [
+   86,
+   167
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 16,
+  "anims": {
+   "aim": [
+    0,
+    1
+   ],
+   "attack": [
+    1,
+    1
+   ]
+  },
+  "family": "catapult",
+  "level": 5,
+  "muzzle_lift": 63.0,
+  "file": "towers/catapult_blast_weapon.png"
+ },
+ "towers/catapult_tar_base": {
+  "frame": [
+   199,
+   143
+  ],
+  "anchor": [
+   93,
+   89
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "family": "catapult",
+  "level": 5,
+  "muzzle_lift": 60.8,
+  "file": "towers/catapult_tar_base.png"
+ },
+ "towers/catapult_tar_weapon": {
+  "frame": [
+   158,
+   166
+  ],
+  "anchor": [
+   79,
+   161
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 16,
+  "anims": {
+   "aim": [
+    0,
+    1
+   ],
+   "attack": [
+    1,
+    1
+   ]
+  },
+  "family": "catapult",
+  "level": 5,
+  "muzzle_lift": 60.8,
+  "file": "towers/catapult_tar_weapon.png"
  },
  "towers/crossbow_1_base": {
   "frame": [
@@ -55,6 +1060,94 @@
   "muzzle_lift": 43.9,
   "file": "towers/crossbow_1_weapon.png"
  },
+ "towers/crossbow_2_base": {
+  "frame": [
+   155,
+   170
+  ],
+  "anchor": [
+   66,
+   125
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "family": "crossbow",
+  "level": 2,
+  "muzzle_lift": 43.9,
+  "file": "towers/crossbow_2_base.png"
+ },
+ "towers/crossbow_2_weapon": {
+  "frame": [
+   146,
+   125
+  ],
+  "anchor": [
+   73,
+   155
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 16,
+  "anims": {
+   "aim": [
+    0,
+    1
+   ],
+   "attack": [
+    1,
+    1
+   ]
+  },
+  "family": "crossbow",
+  "level": 2,
+  "muzzle_lift": 43.9,
+  "file": "towers/crossbow_2_weapon.png"
+ },
+ "towers/crossbow_3_base": {
+  "frame": [
+   172,
+   184
+  ],
+  "anchor": [
+   75,
+   134
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "family": "crossbow",
+  "level": 3,
+  "muzzle_lift": 53.2,
+  "file": "towers/crossbow_3_base.png"
+ },
+ "towers/crossbow_3_weapon": {
+  "frame": [
+   156,
+   127
+  ],
+  "anchor": [
+   78,
+   174
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 16,
+  "anims": {
+   "aim": [
+    0,
+    1
+   ],
+   "attack": [
+    1,
+    1
+   ]
+  },
+  "family": "crossbow",
+  "level": 3,
+  "muzzle_lift": 53.2,
+  "file": "towers/crossbow_3_weapon.png"
+ },
  "towers/crossbow_4_base": {
   "frame": [
    173,
@@ -98,6 +1191,168 @@
   "level": 4,
   "muzzle_lift": 58.9,
   "file": "towers/crossbow_4_weapon.png"
+ },
+ "towers/crossbow_burst_base": {
+  "frame": [
+   181,
+   200
+  ],
+  "anchor": [
+   81,
+   148
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "family": "crossbow",
+  "level": 5,
+  "muzzle_lift": 54.6,
+  "file": "towers/crossbow_burst_base.png"
+ },
+ "towers/crossbow_burst_weapon": {
+  "frame": [
+   150,
+   134
+  ],
+  "anchor": [
+   75,
+   185
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 16,
+  "anims": {
+   "aim": [
+    0,
+    1
+   ],
+   "attack": [
+    1,
+    1
+   ]
+  },
+  "family": "crossbow",
+  "level": 5,
+  "muzzle_lift": 54.6,
+  "file": "towers/crossbow_burst_weapon.png"
+ },
+ "towers/crossbow_split_base": {
+  "frame": [
+   176,
+   186
+  ],
+  "anchor": [
+   76,
+   134
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "family": "crossbow",
+  "level": 5,
+  "muzzle_lift": 56.1,
+  "file": "towers/crossbow_split_base.png"
+ },
+ "towers/crossbow_split_weapon": {
+  "frame": [
+   176,
+   127
+  ],
+  "anchor": [
+   88,
+   184
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 16,
+  "anims": {
+   "aim": [
+    0,
+    1
+   ],
+   "attack": [
+    1,
+    1
+   ]
+  },
+  "family": "crossbow",
+  "level": 5,
+  "muzzle_lift": 56.1,
+  "file": "towers/crossbow_split_weapon.png"
+ },
+ "units/archer": {
+  "frame": [
+   186,
+   201
+  ],
+  "anchor": [
+   93,
+   144
+  ],
+  "scale": 0.5,
+  "columns": 12,
+  "directions": 8,
+  "anims": {
+   "idle": [
+    0,
+    1
+   ],
+   "walk": [
+    1,
+    6
+   ],
+   "attack": [
+    7,
+    4
+   ],
+   "dead": [
+    11,
+    1
+   ]
+  },
+  "height": 1.1,
+  "fps": {
+   "walk": 10,
+   "attack": 12
+  },
+  "file": "units/archer.png"
+ },
+ "units/engineer": {
+  "frame": [
+   258,
+   242
+  ],
+  "anchor": [
+   129,
+   173
+  ],
+  "scale": 0.5,
+  "columns": 12,
+  "directions": 8,
+  "anims": {
+   "idle": [
+    0,
+    1
+   ],
+   "walk": [
+    1,
+    6
+   ],
+   "attack": [
+    7,
+    4
+   ],
+   "dead": [
+    11,
+    1
+   ]
+  },
+  "height": 1.02,
+  "fps": {
+   "walk": 10,
+   "attack": 12
+  },
+  "file": "units/engineer.png"
  },
  "units/guardian": {
   "frame": [
@@ -169,6 +1424,163 @@
   },
   "file": "units/infantry.png"
  },
+ "units/knight": {
+  "frame": [
+   253,
+   215
+  ],
+  "anchor": [
+   127,
+   172
+  ],
+  "scale": 0.5,
+  "columns": 11,
+  "directions": 8,
+  "anims": {
+   "idle": [
+    0,
+    1
+   ],
+   "walk": [
+    1,
+    6
+   ],
+   "attack": [
+    7,
+    4
+   ]
+  },
+  "height": 1.15,
+  "fps": {
+   "walk": 10,
+   "attack": 12
+  },
+  "file": "units/knight.png"
+ },
+ "units/ram": {
+  "frame": [
+   292,
+   223
+  ],
+  "anchor": [
+   146,
+   151
+  ],
+  "scale": 0.5,
+  "columns": 5,
+  "directions": 8,
+  "anims": {
+   "idle": [
+    0,
+    1
+   ],
+   "walk": [
+    1,
+    4
+   ]
+  },
+  "height": 1.0,
+  "fps": {
+   "walk": 10,
+   "attack": 12
+  },
+  "file": "units/ram.png"
+ },
+ "units/ram2": {
+  "frame": [
+   292,
+   206
+  ],
+  "anchor": [
+   146,
+   134
+  ],
+  "scale": 0.5,
+  "columns": 5,
+  "directions": 8,
+  "anims": {
+   "idle": [
+    0,
+    1
+   ],
+   "walk": [
+    1,
+    4
+   ]
+  },
+  "height": 0.95,
+  "fps": {
+   "walk": 10,
+   "attack": 12
+  },
+  "file": "units/ram2.png"
+ },
+ "units/runner": {
+  "frame": [
+   202,
+   141
+  ],
+  "anchor": [
+   101,
+   113
+  ],
+  "scale": 0.5,
+  "columns": 11,
+  "directions": 8,
+  "anims": {
+   "idle": [
+    0,
+    1
+   ],
+   "walk": [
+    1,
+    6
+   ],
+   "attack": [
+    7,
+    4
+   ]
+  },
+  "height": 0.85,
+  "fps": {
+   "walk": 10,
+   "attack": 12
+  },
+  "file": "units/runner.png"
+ },
+ "units/sapper": {
+  "frame": [
+   214,
+   197
+  ],
+  "anchor": [
+   107,
+   148
+  ],
+  "scale": 0.5,
+  "columns": 11,
+  "directions": 8,
+  "anims": {
+   "idle": [
+    0,
+    1
+   ],
+   "walk": [
+    1,
+    6
+   ],
+   "attack": [
+    7,
+    4
+   ]
+  },
+  "height": 0.95,
+  "fps": {
+   "walk": 10,
+   "attack": 12
+  },
+  "file": "units/sapper.png"
+ },
  "walls/gate_0": {
   "frame": [
    129,
@@ -238,6 +1650,20 @@
   "columns": 1,
   "directions": 1,
   "file": "walls/gate_post.png"
+ },
+ "walls/wall_corner": {
+  "frame": [
+   119,
+   136
+  ],
+  "anchor": [
+   70,
+   102
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "walls/wall_corner.png"
  },
  "walls/wall_x": {
   "frame": [
