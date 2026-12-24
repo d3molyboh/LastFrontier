@@ -5,8 +5,12 @@ const UiTheme = preload("res://game/ui_theme.gd")
 const UnitsView = preload("res://game/units_view.gd")
 const BattleSim = preload("res://sim/battle_sim.gd")
 
-const NAMES: Dictionary = {"infantry": "пехотинец", "runner": "бегун", "knight": "рыцарь"}
+const NAMES: Dictionary = {"infantry": "пехотинец", "runner": "бегун", "knight": "рыцарь",
+	"sapper": "сапёр", "ram": "таран"}
 const WAVE_WIDTH: float = 320.0
+# На картах с несколькими линиями панель волны стоит слева: справа — входы врагов.
+const LANES_WAVE_WIDTH: float = 290.0
+const NOTICE_TIME: float = 3.0
 # Ширина блока стража: с запасом под «+1,25/с», чтобы панель не прыгала.
 const HERO_WIDTH: float = 220.0
 
@@ -56,7 +60,8 @@ class SpeedButton extends Button:
 	var arrows: int = 1
 
 	func show_speed(speed: float) -> void:
-		var value: String = str(int(speed)) if speed == floorf(speed) else String.num(speed, 2).replace(".", ",")
+		var value: String = str(int(speed)) if speed == floorf(speed) \
+			else String.num(speed, 2).replace(".", ",")
 		var label: String = "×" + value
 		var count: int = 2 if speed > 1.0 else 1
 		if text != label or arrows != count:
@@ -87,12 +92,17 @@ var pause_button: Button
 var top_panel: PanelContainer
 var wave_panel: PanelContainer
 var wave_title: Label
-var wave_list: VBoxContainer
+var wave_list: HFlowContainer
 var wave_direction: Label
 var wave_timer: Label
 var start_button: Button
 var banner: PanelContainer
 var banner_label: Label
+var mission_label: Label
+var goal_label: Label
+var notice: PanelContainer
+var notice_label: Label
+var _notice_left: float = 0.0
 var _shown_wave: int = -100
 
 
@@ -104,12 +114,17 @@ func setup(p_main: Node) -> void:
 	_build_top()
 	_build_wave_panel()
 	_build_banner()
-	main.battle_restarted.connect(func() -> void: _shown_wave = -100)
+	_build_notice()
+	main.battle_restarted.connect(func() -> void:
+		_shown_wave = -100
+		_notice_left = 0.0)
+	main.sim_event.connect(_on_event)
 
 
 func _build_top() -> void:
 	top_panel = PanelContainer.new()
-	top_panel.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.PANEL, UiTheme.PANEL_EDGE, 2, 4.0))
+	top_panel.add_theme_stylebox_override("panel",
+		UiTheme.box(UiTheme.PANEL, UiTheme.PANEL_EDGE, 2, 4.0))
 	add_child(top_panel)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
@@ -138,8 +153,10 @@ func _build_top() -> void:
 	hero_bar = ProgressBar.new()
 	hero_bar.show_percentage = false
 	hero_bar.custom_minimum_size = Vector2(HERO_WIDTH, 9)
-	hero_bar.add_theme_stylebox_override("background", UiTheme.box(Color("101015"), UiTheme.PANEL_EDGE, 1, 0.0))
-	hero_bar.add_theme_stylebox_override("fill", UiTheme.box(Color("6fc1ff"), Color("6fc1ff"), 0, 0.0))
+	hero_bar.add_theme_stylebox_override("background",
+		UiTheme.box(Color("101015"), UiTheme.PANEL_EDGE, 1, 0.0))
+	hero_bar.add_theme_stylebox_override("fill",
+		UiTheme.box(Color("6fc1ff"), Color("6fc1ff"), 0, 0.0))
 	hero_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hero_box.add_child(hero_bar)
 	level_label = _item(row, 80)
@@ -191,10 +208,17 @@ func _build_wave_panel() -> void:
 	column.add_theme_constant_override("separation", 4)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wave_panel.add_child(column)
+	mission_label = UiTheme.label()
+	goal_label = UiTheme.label("", UiTheme.FONT_SMALL, UiTheme.GOOD)
+	for label: Label in [mission_label, goal_label]:
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label.custom_minimum_size.x = LANES_WAVE_WIDTH - 30.0
+		column.add_child(label)
 	wave_title = UiTheme.label("", UiTheme.FONT_SIZE, UiTheme.ACCENT)
 	column.add_child(wave_title)
-	wave_list = VBoxContainer.new()
-	wave_list.add_theme_constant_override("separation", 0)
+	wave_list = HFlowContainer.new()
+	wave_list.add_theme_constant_override("h_separation", 8)
+	wave_list.add_theme_constant_override("v_separation", 0)
 	wave_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(wave_list)
 	wave_direction = UiTheme.label("", UiTheme.FONT_SMALL, UiTheme.TEXT_DIM)
@@ -221,16 +245,44 @@ func _build_banner() -> void:
 	row.add_child(banner_label)
 
 
+func _build_notice() -> void:
+	notice = PanelContainer.new()
+	notice.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.PANEL, UiTheme.DANGER, 3))
+	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notice_label = UiTheme.label()
+	notice.add_child(notice_label)
+	add_child(notice)
+	notice.hide()
+
+
+func _on_event(event: Dictionary) -> void:
+	if event["type"] != "tower_destroyed":
+		return
+	notice_label.text = "Башня разрушена: %s" % main.balance["towers"][event["tower_type"]]["name"]
+	_notice_left = NOTICE_TIME
+	notice.reset_size()
+
+
+func _lanes() -> bool:
+	return main.sim.map.lane_count() > 1
+
+
 func relayout(margins: Dictionary) -> void:
 	var view: Vector2 = get_viewport_rect().size
 	top_panel.position = Vector2(margins["left"], margins["top"])
 	top_panel.size = Vector2(view.x - margins["left"] - margins["right"], UiTheme.TOP_BAR)
 	var below: float = margins["top"] + UiTheme.TOP_BAR + 8.0
-	wave_panel.position = Vector2(view.x - margins["right"] - WAVE_WIDTH, below)
+	var lanes: bool = _lanes()
+	mission_label.visible = lanes
+	goal_label.visible = lanes
+	wave_direction.visible = not lanes
+	wave_panel.custom_minimum_size.x = LANES_WAVE_WIDTH if lanes else WAVE_WIDTH
+	wave_panel.position = Vector2(margins["left"] if lanes
+		else view.x - margins["right"] - WAVE_WIDTH, below)
 	banner.position = Vector2(margins["left"], below)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if main == null or main.sim == null:
 		return
 	var sim: RefCounted = main.sim
@@ -238,7 +290,8 @@ func _process(_delta: float) -> void:
 	gate_label.text = "Ворота %d/%d" % [sim.gate_hp, sim.gate_max_hp]
 	var hp: int = ceili(sim.hero.hp)
 	hero_label.text = "Страж %d/%d" % [hp, int(sim.hero.max_hp)] if sim.hero.alive else "Страж пал"
-	regen_label.text = _rate(sim.hero.regen) if sim.hero.regen_active and sim.phase != "finished" else ""
+	var healing: bool = sim.hero.regen_active and sim.phase != "finished"
+	regen_label.text = _rate(sim.hero.regen) if healing else ""
 	speed_button.show_speed(main.time_scale)
 	speed_button.disabled = sim.paused or sim.phase == "finished"
 	hero_bar.max_value = sim.hero.max_hp
@@ -248,6 +301,7 @@ func _process(_delta: float) -> void:
 	wave_label.text = "Волна %d/%d" % [maxi(1, sim.wave_index + 1), total]
 	_update_wave_panel(sim, total)
 	_update_banner(sim)
+	_update_notice(sim, delta)
 
 
 # «+1,0/с»: запятая, хотя бы один знак после неё.
@@ -272,6 +326,11 @@ func _update_wave_panel(sim: RefCounted, total: int) -> void:
 
 
 func _fill_wave(index: int) -> void:
+	var lanes: bool = _lanes()
+	mission_label.text = main.sim.mission["name"]
+	var goal: Variant = main.sim.mission["goal"]
+	goal_label.visible = lanes and goal != null
+	goal_label.text = "Цель: %s" % goal["text"] if goal != null else ""
 	wave_title.text = "Следующая волна: %d" % (index + 1)
 	for child in wave_list.get_children():
 		wave_list.remove_child(child)
@@ -282,8 +341,15 @@ func _fill_wave(index: int) -> void:
 	for type: String in counts:
 		var row := HBoxContainer.new()
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_child(Icon.new(type))
-		row.add_child(UiTheme.label("%d × %s" % [counts[type], NAMES.get(type, type)]))
+		if lanes:
+			# Коротко: значок и число, имена не помещаются.
+			row.add_child(Icon.new(type, Vector2(50 if type == "ram" else 30, 36)))
+			row.add_child(UiTheme.label("×%d" % counts[type]))
+		else:
+			row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.custom_minimum_size.x = WAVE_WIDTH - 40.0
+			row.add_child(Icon.new(type))
+			row.add_child(UiTheme.label("%d × %s" % [counts[type], NAMES.get(type, type)]))
 		wave_list.add_child(row)
 	wave_direction.text = _direction()
 	wave_panel.reset_size()
@@ -305,10 +371,32 @@ func _update_banner(sim: RefCounted) -> void:
 	banner.visible = (dead or low) and sim.phase != "finished"
 	if not banner.visible:
 		return
-	var text: String = "Страж пал · оборона продолжается" if dead else "Страж тяжело ранен — отведите его"
+	if _lanes():
+		banner.position.x = _right_edge() - banner.size.x
+	var text: String = "Страж пал · оборона продолжается" if dead \
+		else "Страж тяжело ранен — отведите его"
 	if banner_label.text != text:
 		banner_label.text = text
 		banner.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.PANEL,
 			UiTheme.PANEL_EDGE if dead else UiTheme.DANGER, 2 if dead else 4))
 		banner.reset_size()
-	banner.modulate.a = 1.0 if dead else 0.65 + 0.35 * absf(sin(Time.get_ticks_msec() * 0.006))
+	banner.modulate.a = 1.0 if dead \
+		else 0.65 + 0.35 * absf(sin(Time.get_ticks_msec() * 0.006))
+
+
+func _right_edge() -> float:
+	return get_viewport_rect().size.x - UiTheme.safe_margins(get_viewport())["right"]
+
+
+# Под предупреждением о страже, чтобы не накрывать его.
+func _update_notice(sim: RefCounted, delta: float) -> void:
+	if not sim.paused:
+		_notice_left = maxf(0.0, _notice_left - delta)
+	notice.visible = _notice_left > 0.0 and sim.phase != "finished"
+	if not notice.visible:
+		return
+	var x: float = _right_edge() - notice.size.x if _lanes() else top_panel.position.x
+	var y: float = banner.position.y
+	if banner.visible:
+		y += banner.size.y + 8.0
+	notice.position = Vector2(x, y)

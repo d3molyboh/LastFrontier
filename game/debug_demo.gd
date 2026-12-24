@@ -2,6 +2,8 @@
 # Прогон тактики: -- --demo=run --strategy=<stand|mobile|hold> --layout=<имя> --profile=<файл>
 # (тактики и расстановки из tools/strategies.gd; в APK этой папки нет).
 # Играет только командами sim/; исход получается сам и печатается как есть.
+# Показ интерфейса: -- --demo=show [--mission=<id>] [--items=<id,…>] — кадры для проверки глазами;
+# золото, враги и урон в нём подставляются напрямую.
 extends Node
 
 const UiTheme = preload("res://game/ui_theme.gd")
@@ -10,6 +12,13 @@ const BUILDS: Array = [Vector2i(8, 4), Vector2i(9, 5), 0, 1, Vector2i(9, 3), 2]
 # Где стоит страж: внизу у поворота (выживает) или под всей колонной (гибнет).
 const HOLDS: Dictionary = {"alive": Vector2i(9, 6), "dead": Vector2i(10, 2)}
 const SAFE_CELL := Vector2i(4, 4)
+# Башни показа: тип, уровень, ветка V уровня. Типы, которых нет в миссии, пропускаются.
+const SHOW_TOWERS: Array = [
+	["ballista", 4, ""], ["crossbow", 1, ""], ["catapult", 1, ""], ["crossbow", 3, ""],
+	["catapult", 5, "tar"], ["crossbow", 5, "split"], ["ballista", 5, "siege"],
+	["crossbow", 5, "burst"], ["catapult", 5, "blast"], ["ballista", 5, "rapid"],
+	["ballista", 1, ""], ["catapult", 3, ""],
+]
 
 var main: Node
 var mode: String
@@ -31,8 +40,8 @@ var _started_usec: int = 0
 func setup(p_main: Node, args: Dictionary) -> void:
 	main = p_main
 	mode = args["demo"]
-	if not mode in ["alive", "dead", "defeat", "run"]:
-		printerr("--demo: alive, dead, defeat или run")
+	if not mode in ["alive", "dead", "defeat", "run", "show"]:
+		printerr("--demo: alive, dead, defeat, run или show")
 		get_tree().quit(1)
 		return
 	if mode == "run" and not _setup_player(args):
@@ -44,6 +53,11 @@ func setup(p_main: Node, args: Dictionary) -> void:
 	if args.has("shots") and DisplayServer.get_name() != "headless":
 		shots_dir = args["shots"]
 		DirAccess.make_dir_recursive_absolute(shots_dir)
+	if mode == "show":
+		# Шаги боя показ делает сам.
+		main.hold = true
+		_show.call_deferred()
+		return
 	main.sim_stepping.connect(_on_step)
 	main.sim_event.connect(_on_event)
 
@@ -181,7 +195,126 @@ func _capture_pause() -> void:
 	main.pause_menu.close()
 
 
+func _show() -> void:
+	var sim: RefCounted = main.sim
+	var several: bool = sim.map.lane_count() > 1
+	await _frame("01_ready")
+
+	# Хватает на часть башен: видно и доступные, и недоступные.
+	sim.gold = 150
+	var types: Array = sim.mission["towers"]
+	main.battle_input.enter_build_mode(types[types.size() - 1])
+	var spots: Array[Vector2i] = _spots(SHOW_TOWERS.size())
+	main.battle_input._set_preview(main.iso.to_screen(Vector2(spots[0])), true)
+	await _frame("02_build")
+	main.battle_input.cancel_build()
+
+	var built: Array[int] = []
+	sim.gold = 100000
+	for plan: Array in SHOW_TOWERS:
+		if not plan[0] in types:
+			continue
+		var level: int = mini(plan[1], sim.mission["max_level"])
+		var id: int = sim.build(spots[built.size()], plan[0])["tower_id"]
+		for next in range(2, level + 1):
+			sim.upgrade(id, plan[2] if next == 5 else "")
+		built.append(id)
+		if not several and built.size() == 2:
+			break
+	sim.gold = 200
+	sim.start_wave()
+	_advance(4.0)
+	sim.spawn_enemy("knight", 4.0)
+	sim.spawn_enemy("runner", 3.0)
+	if several:
+		sim.spawn_enemy("sapper", 7.0, 1)
+		sim.spawn_enemy("sapper", 5.0, 0)
+		sim.spawn_enemy("ram", 4.0, 0)
+		sim.spawn_enemy("knight", 6.0, 1)
+	_advance(1.4)
+	await _frame("03_battle")
+
+	if several:
+		main.ui_state["selected_tower_id"] = built[0]
+		await _frame("04_branch")
+		main.ui_state["selected_tower_id"] = -1
+
+	for enemy: RefCounted in sim.enemies:
+		if enemy.type == "ram":
+			sim.resolve_damage([{"target": "enemy", "id": enemy.id,
+				"amount": enemy.hp - enemy.max_hp * 0.45, "physical": false}])
+	sim.move_hero(Vector2i(4, 3) if several else Vector2i(9, 4))
+	_advance(1.6)
+	var near: Dictionary = sim.map.nearest_on_lane(sim.hero.pos, 0)
+	sim.spawn_enemy("infantry", maxf(0.0, near["dist"] - 1.6))
+	sim.spawn_enemy("infantry", maxf(0.0, near["dist"] - 2.2))
+	sim.link(built[1])
+	for ability: String in sim.abilities:
+		sim.use_ability(ability)
+	_advance(0.3)
+	await _frame("05_abilities")
+
+	# Нажатие «Вызова» без целей и гибель выбранной башни.
+	main.ui_state["selected_tower_id"] = built[1]
+	await get_tree().process_frame
+	sim.resolve_damage([{"target": "tower", "id": built[0], "amount": 100000.0,
+		"physical": false}])
+	_advance(0.25)
+	await _frame("06_destroyed")
+	print("DEMO mode=show mission=%s towers=%d" % [sim.mission_id, sim.towers.size()])
+	get_tree().quit(0)
+
+
+# Свободные клетки, откуда видно больше всего дороги; не вплотную друг к другу.
+func _spots(count: int) -> Array[Vector2i]:
+	var map: RefCounted = main.sim.map
+	var scored: Array = []
+	for y in range(map.height):
+		for x in range(map.width):
+			var cell := Vector2i(x, y)
+			if map.cell_class(cell) != "free":
+				continue
+			var score: int = 0
+			for lane in range(map.lane_count()):
+				for i in range(int(map.lane_length(lane)) + 1):
+					if map.pos_at(i, lane).distance_to(Vector2(cell)) <= 2.0:
+						score += 1
+			scored.append([score * 1000 - y * 13 - x, cell])
+	scored.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+	var result: Array[Vector2i] = []
+	for gap: float in [1.9, 1.0]:
+		for entry: Array in scored:
+			var cell: Vector2i = entry[1]
+			if result.size() < count and not result.any(func(other: Vector2i) -> bool:
+					return Vector2(other).distance_to(Vector2(cell)) < gap):
+				result.append(cell)
+	return result
+
+
+func _advance(seconds: float) -> void:
+	var sim: RefCounted = main.sim
+	for i in range(roundi(seconds / sim.DT)):
+		main.units_view.snapshot()
+		sim.step()
+		main.units_view.after_step()
+		main._dispatch_events()
+		main.units_view.advance(sim.DT)
+
+
+func _frame(title: String) -> void:
+	for i in range(3):
+		await get_tree().process_frame
+	if shots_dir == "":
+		return
+	await RenderingServer.frame_post_draw
+	var path: String = shots_dir.path_join("%s_%s.png" % [main.sim.mission_id, title])
+	var error: Error = get_viewport().get_texture().get_image().save_png(path)
+	print("DEMO shot %s %s" % [path, error_string(error)])
+
+
 func _process(_delta: float) -> void:
+	if mode == "show":
+		return
 	if _started_usec > 0 and not _finishing:
 		_frames += 1
 	if _finishing or main == null or main.sim.phase != "finished" or _busy:

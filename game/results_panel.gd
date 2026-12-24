@@ -1,4 +1,4 @@
-# Итоги боя: исход, причина нулевого опыта, прогресс и повтор.
+# Итоги боя: исход, цель, причина нулевого опыта, прогресс, повтор и выход на карту.
 # Только показывает запись из ProfileStore: ничего не начисляет и не пишет.
 extends Control
 
@@ -7,6 +7,7 @@ signal replay_requested
 
 const UiTheme = preload("res://game/ui_theme.gd")
 const Progression = preload("res://sim/progression.gd")
+const BattleSim = preload("res://sim/battle_sim.gd")
 
 const PANEL_WIDTH: float = 640.0
 # Ниже этой высоты экрана показатели встают в две колонки.
@@ -63,6 +64,8 @@ var columns: GridContainer
 var gate_label: Label
 var duration_label: Label
 var kills_label: Label
+var towers_label: Label
+var goal_label: Label
 var xp_label: Label
 var reason_label: Label
 var level_label: Label
@@ -72,6 +75,7 @@ var level_up_panel: PanelContainer
 var level_up_label: Label
 var unsaved_label: Label
 var action_button: Button
+var map_button: Button
 
 var _center: CenterContainer
 var _fade: Tween
@@ -130,6 +134,8 @@ func _build() -> void:
 	gate_label = _line(battle)
 	duration_label = _line(battle)
 	kills_label = _line(battle)
+	towers_label = _line(battle)
+	goal_label = _line(battle, UiTheme.FONT_SMALL)
 	var progress: VBoxContainer = _half()
 	xp_label = _line(progress)
 	reason_label = _line(progress, UiTheme.FONT_SMALL, UiTheme.ACCENT)
@@ -154,10 +160,17 @@ func _build() -> void:
 	level_up_panel.add_child(level_up_label)
 	unsaved_label = _centered("Прогресс не сохранён", UiTheme.FONT_SIZE, UiTheme.DANGER)
 	column.add_child(unsaved_label)
-	action_button = UiTheme.button("Сыграть снова", 300)
-	action_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 16)
+	column.add_child(buttons)
+	action_button = UiTheme.button("Сыграть снова", 280)
 	action_button.pressed.connect(_on_action)
-	column.add_child(action_button)
+	map_button = UiTheme.button("На карту", 280)
+	map_button.pressed.connect(func() -> void: map_requested.emit())
+	for button: Button in [action_button, map_button]:
+		button.custom_minimum_size.y = 64.0
+		buttons.add_child(button)
 
 
 func _centered(text: String, font_size: int, color: Color) -> Label:
@@ -199,6 +212,8 @@ func _present(record: Dictionary) -> void:
 	_fill(record)
 	last_header.visible = _showing_last
 	action_button.text = "Закрыть" if _showing_last else "Сыграть снова"
+	map_button.visible = not _showing_last
+	map_button.text = _map_text(record)
 	_relayout()
 	show()
 	# Меняется только прозрачность: кнопка нажимается с первого кадра.
@@ -219,10 +234,19 @@ func _fill(record: Dictionary) -> void:
 	outcome_label.text = {"victory": "Страж выстоял", "hero_dead": "Ворота удержаны башнями",
 		"defeat": "Ворота разрушены"}[kind]
 
-	gate_label.text = "Ворота %d/%d" % [record.get("gate_hp", 0), main.sim.gate_max_hp]
+	# «Последний итог» может быть из другой миссии, чем идущий бой.
+	var mission: Dictionary = main.balance["missions"][record.get("mission_id", main.sim.mission_id)]
+	gate_label.text = "Ворота %d/%d" % [record.get("gate_hp", 0), record.get("gate_max_hp", mission["gate_hp"])]
 	var seconds: int = int(record.get("duration", 0.0))
 	duration_label.text = "Длительность %d:%02d" % [seconds / 60, seconds % 60]
-	kills_label.text = "Убито %d из %d" % [record.get("kills", 0), _total_enemies()]
+	kills_label.text = "Убито %d из %d" % [record.get("kills", 0), _total_enemies(mission)]
+	towers_label.text = "Потеряно башен: %d" % record.get("towers_lost", 0)
+	var goal: Variant = mission["goal"]
+	goal_label.visible = goal != null
+	if goal != null:
+		var met: bool = record.get("goal_met", false)
+		goal_label.text = "%s: %s" % ["Цель выполнена" if met else "Цель не выполнена", goal["text"]]
+		goal_label.add_theme_color_override("font_color", UiTheme.GOOD if met else UiTheme.TEXT_DIM)
 
 	var awarded: int = record.get("awarded_xp", 0)
 	xp_label.text = "Опыт за бой: накоплено %d, начислено %d" % [record.get("mission_xp", 0), awarded]
@@ -255,10 +279,20 @@ func _fill(record: Dictionary) -> void:
 	unsaved_label.visible = not saved
 
 
-func _total_enemies() -> int:
+# Куда ведёт вторая кнопка: app.gd решает так же по профилю.
+func _map_text(record: Dictionary) -> String:
+	if not record.get("offer", []).is_empty() or not main.store.chapter["pending"].is_empty():
+		return "К предметам"
+	if record.get("result", "") == "victory" and record.get("saved", true) \
+			and record.get("node", "") == main.balance["chapter"]["nodes"].back():
+		return "Итоги главы"
+	return "На карту"
+
+
+func _total_enemies(mission: Dictionary) -> int:
 	var total: int = 0
-	for wave: Dictionary in main.sim.mission["waves"]:
-		total += int(wave["pattern"].size() * wave["repeats"])
+	for wave: Dictionary in mission["waves"]:
+		total += BattleSim.build_schedule(wave).size()
 	return total
 
 

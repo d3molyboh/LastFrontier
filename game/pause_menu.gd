@@ -1,4 +1,4 @@
-# Пауза: продолжить, начать заново (с подтверждением), последний итог.
+# Пауза: продолжить, начать заново (с подтверждением), на карту, последний итог.
 extends Control
 
 signal map_requested
@@ -11,6 +11,7 @@ var confirm: VBoxContainer
 var resume_button: Button
 var restart_button: Button
 var last_button: Button
+var map_button: Button
 var confirm_button: Button
 var keep_button: Button
 
@@ -36,6 +37,8 @@ func setup(p_main: Node) -> void:
 	resume_button = _button(menu, "Продолжить", close)
 	restart_button = _button(menu, "Начать заново", _show_page.bind(true))
 	last_button = _button(menu, "Последний итог", _show_last)
+	# Бой прерывается: исхода нет, прогресс не пишется.
+	map_button = _button(menu, "На карту", func() -> void: map_requested.emit())
 
 	confirm = _page(pages, "Начать заново?")
 	var note: Label = UiTheme.label("Попытка не засчитается")
@@ -60,6 +63,7 @@ func _page(parent: Control, title_text: String) -> VBoxContainer:
 
 func _button(parent: Control, text: String, action: Callable) -> Button:
 	var result: Button = UiTheme.button(text, 300)
+	result.custom_minimum_size.y = 64.0
 	result.pressed.connect(action)
 	parent.add_child(result)
 	return result

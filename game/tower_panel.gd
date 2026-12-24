@@ -1,12 +1,17 @@
-# Нижняя полоса: карточка постройки, режим постройки и карточка башни.
+# Нижняя полоса: кнопки постройки, режим постройки, карточка башни и выбор ветки.
 extends Control
 
 const UiTheme = preload("res://game/ui_theme.gd")
 
-const ROMAN: Array[String] = ["I", "II"]
+const ROMAN: Array[String] = ["I", "II", "III", "IV", "V"]
+const SHORT_NAMES: Dictionary = {
+	"crossbow": "Арбалет", "ballista": "Баллиста", "catapult": "Катапульта",
+}
+const HEIGHT: float = 64.0
+const UNAFFORDABLE := Color(0.62, 0.62, 0.68)
 
 
-# Значок арбалета на кнопке постройки.
+# Значок арбалета на кнопке постройки миссии с одной башней.
 class CrossbowIcon extends Control:
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -14,14 +19,32 @@ class CrossbowIcon extends Control:
 	func _draw() -> void:
 		var c: Vector2 = size * 0.5
 		draw_line(c + Vector2(-12, 12), c + Vector2(10, -10), Color("c08a55"), 6.0, true)
-		draw_polyline(PackedVector2Array([c + Vector2(-6, -14), c + Vector2(8, -8), c + Vector2(14, 6)]),
-			Color("f2e9d8"), 4.0, true)
+		draw_polyline(PackedVector2Array([c + Vector2(-6, -14), c + Vector2(8, -8),
+			c + Vector2(14, 6)]), Color("f2e9d8"), 4.0, true)
 		draw_line(c + Vector2(-6, -14), c + Vector2(14, 6), Color("b9b2a6"), 1.5, true)
+
+
+# Уменьшенный силуэт башни — когда типов несколько.
+class TowerIcon extends Control:
+	const Units = preload("res://game/units_view.gd")
+	var type: String
+
+	func _init(p_type: String) -> void:
+		type = p_type
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		draw_set_transform(Vector2(size.x * 0.5, size.y - 9.0), 0.0, Vector2.ONE * 0.62)
+		Units.draw_tower_figure(self, type, 1, "", Vector2(0.9, -0.45).normalized(), 0.0)
 
 
 var main: Node
 var build_bar: PanelContainer
+# Кнопка первой башни миссии.
 var build_button: Button
+# Тип → кнопка: в полосе постройки и в режиме постройки.
+var build_buttons: Dictionary = {}
+var mode_buttons: Dictionary = {}
 var mode_bar: PanelContainer
 var mode_label: Label
 var confirm_button: Button
@@ -33,6 +56,12 @@ var card_status: Label
 var upgrade_button: Button
 var link_button: Button
 var close_button: Button
+var branch_panel: PanelContainer
+# Ветка → кнопка для выбранной башни.
+var branch_buttons: Dictionary = {}
+var _branch_row: HBoxContainer
+var _branch_type: String = ""
+var _types: Array = []
 
 
 func setup(p_main: Node) -> void:
@@ -40,10 +69,16 @@ func setup(p_main: Node) -> void:
 	theme = UiTheme.make_theme()
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_types = main.balance["missions"][main.mission_id]["towers"]
 	_build_build_bar()
 	_build_mode_bar()
 	_build_card()
+	_build_branch_panel()
 	_refresh()
+
+
+func _several() -> bool:
+	return _types.size() > 1
 
 
 func _bar() -> Array:
@@ -59,6 +94,12 @@ func _bar() -> Array:
 	return [panel, row]
 
 
+func _button(text: String, width: float) -> Button:
+	var result: Button = UiTheme.button(text, width)
+	result.custom_minimum_size.y = HEIGHT
+	return result
+
+
 func _column(row: HBoxContainer) -> VBoxContainer:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 0)
@@ -69,31 +110,57 @@ func _column(row: HBoxContainer) -> VBoxContainer:
 	return column
 
 
+# Кнопка типа башни со значком слева.
+func _type_button(row: HBoxContainer, type: String, width: float) -> Button:
+	var result: Button = _button("", width)
+	result.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	result.add_theme_font_size_override("font_size", UiTheme.FONT_SMALL)
+	result.pressed.connect(func() -> void: main.battle_input.enter_build_mode(type))
+	var icon: Control = TowerIcon.new(type)
+	icon.position = Vector2(4, 4)
+	icon.size = Vector2(48, 56)
+	result.add_child(icon)
+	row.add_child(result)
+	return result
+
+
 func _build_build_bar() -> void:
 	var parts: Array = _bar()
 	build_bar = parts[0]
-	build_button = UiTheme.button("", 240)
+	if _several():
+		for type: String in _types:
+			build_buttons[type] = _type_button(parts[1], type, 224)
+		build_button = build_buttons[_types[0]]
+		return
+	build_button = _button("", 240)
 	build_button.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	build_button.pressed.connect(func() -> void: main.battle_input.enter_build_mode())
 	var icon := CrossbowIcon.new()
-	icon.position = Vector2(12, 10)
+	icon.position = Vector2(12, 14)
 	icon.size = Vector2(36, 36)
 	build_button.add_child(icon)
 	parts[1].add_child(build_button)
+	build_buttons[_types[0]] = build_button
 
 
 func _build_mode_bar() -> void:
 	var parts: Array = _bar()
 	mode_bar = parts[0]
 	var row: HBoxContainer = parts[1]
-	mode_label = UiTheme.label()
-	mode_label.custom_minimum_size.x = 420
+	if _several():
+		row.add_theme_constant_override("separation", 8)
+		for type: String in _types:
+			mode_buttons[type] = _type_button(row, type, 200)
+	mode_label = UiTheme.label("", UiTheme.FONT_SMALL if _several() else UiTheme.FONT_SIZE)
+	mode_label.custom_minimum_size.x = 240 if _several() else 420
 	mode_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	if _several():
+		mode_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	row.add_child(mode_label)
-	confirm_button = UiTheme.button("Построить", 200)
+	confirm_button = _button("Построить", 160 if _several() else 200)
 	confirm_button.pressed.connect(func() -> void: main.battle_input.confirm_build())
 	row.add_child(confirm_button)
-	cancel_button = UiTheme.button("Отмена", 160)
+	cancel_button = _button("Отмена", 130 if _several() else 160)
 	cancel_button.pressed.connect(func() -> void: main.battle_input.cancel_build())
 	row.add_child(cancel_button)
 
@@ -108,21 +175,60 @@ func _build_card() -> void:
 	card_stats = UiTheme.label("", UiTheme.FONT_SMALL)
 	info.add_child(card_stats)
 	card_status = UiTheme.label("", UiTheme.FONT_SMALL, UiTheme.TEXT_DIM)
-	card_status.custom_minimum_size.x = 140
+	card_status.custom_minimum_size.x = 130
 	card_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	card_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(card_status)
-	link_button = UiTheme.button("Связать", 200)
+	link_button = _button("Связать", 190)
 	link_button.pressed.connect(_on_link)
 	row.add_child(link_button)
-	upgrade_button = UiTheme.button("Улучшить", 190)
+	upgrade_button = _button("Улучшить", 180)
 	upgrade_button.pressed.connect(func() -> void:
 		main.sim.upgrade(main.ui_state["selected_tower_id"])
 		_refresh())
 	row.add_child(upgrade_button)
-	close_button = UiTheme.button("✕", 56)
+	close_button = _button("✕", 64)
 	close_button.pressed.connect(func() -> void: main.battle_input.close_card())
 	row.add_child(close_button)
+
+
+# Выбор ветки V уровня: отдельная панель над полосой, две крупные кнопки.
+func _build_branch_panel() -> void:
+	branch_panel = PanelContainer.new()
+	branch_panel.add_theme_stylebox_override("panel",
+		UiTheme.box(UiTheme.PANEL, UiTheme.ACCENT, 3, 8.0))
+	branch_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(branch_panel)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 6)
+	branch_panel.add_child(column)
+	var title: Label = UiTheme.label("Уровень V: выберите ветку. Выбор — до конца боя",
+		UiTheme.FONT_SIZE, UiTheme.ACCENT)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(title)
+	_branch_row = HBoxContainer.new()
+	_branch_row.add_theme_constant_override("separation", 12)
+	column.add_child(_branch_row)
+	branch_panel.hide()
+
+
+func _make_branches(type: String) -> void:
+	if type == _branch_type:
+		return
+	_branch_type = type
+	for child in _branch_row.get_children():
+		_branch_row.remove_child(child)
+		child.queue_free()
+	branch_buttons.clear()
+	for branch: String in main.balance["towers"][type]["branches"]:
+		var button: Button = _button("", 420)
+		button.custom_minimum_size.y = 96
+		button.add_theme_font_size_override("font_size", UiTheme.FONT_SMALL)
+		button.pressed.connect(func() -> void:
+			main.sim.upgrade(main.ui_state["selected_tower_id"], branch)
+			_refresh())
+		_branch_row.add_child(button)
+		branch_buttons[branch] = button
 
 
 func _on_link() -> void:
@@ -138,33 +244,30 @@ func _process(_delta: float) -> void:
 	_refresh()
 
 
-func _selected() -> RefCounted:
-	for tower: RefCounted in main.sim.towers:
-		if tower.id == main.ui_state["selected_tower_id"]:
-			return tower
-	return null
-
-
 func _refresh() -> void:
 	if main == null or main.sim == null:
 		return
 	var alive: bool = main.sim.phase != "finished"
 	var building: bool = main.battle_input.build_mode
-	var tower: RefCounted = _selected()
+	var tower: RefCounted = main.sim.find_tower(main.ui_state["selected_tower_id"])
 	build_bar.visible = alive and not building and tower == null
 	mode_bar.visible = alive and building
 	card.visible = alive and not building and tower != null
+	var choosing: bool = card.visible and tower.level == 4 and main.sim.next_cost(tower) >= 0
+	branch_panel.visible = choosing
 	if build_bar.visible:
 		_fill_build()
 	if mode_bar.visible:
 		_fill_mode()
 	if card.visible:
 		_fill_card(tower)
-	_place()
+	if choosing:
+		_fill_branches(tower)
+	_place(tower)
 
 
 # Всё помещается в нижнюю полосу под полем.
-func _place() -> void:
+func _place(tower: RefCounted) -> void:
 	var margins: Dictionary = UiTheme.safe_margins(get_viewport())
 	var view: Vector2 = get_viewport_rect().size
 	var top: float = view.y - maxf(UiTheme.BOTTOM_BAR, margins["bottom"] + 80.0)
@@ -172,37 +275,80 @@ func _place() -> void:
 	for panel: PanelContainer in [build_bar, mode_bar, card]:
 		var wanted := Vector2(width if panel == card else 0.0, 0.0)
 		panel.size = wanted.max(panel.get_combined_minimum_size())
-		panel.position = Vector2(margins["left"], top + (view.y - margins["bottom"] - top - panel.size.y) * 0.5)
+		panel.position = Vector2(margins["left"],
+			top + (view.y - margins["bottom"] - top - panel.size.y) * 0.5)
+	if not branch_panel.visible:
+		return
+	branch_panel.size = branch_panel.get_combined_minimum_size()
+	# Правее кнопок способностей и так, чтобы не накрыть саму башню.
+	var x: float = maxf(margins["left"] + 184.0, (view.x - branch_panel.size.x) * 0.5)
+	var y: float = top - branch_panel.size.y - 8.0
+	if main.iso.to_screen(Vector2(tower.cell)).y > y - 12.0:
+		y = margins["top"] + UiTheme.TOP_BAR + 8.0
+	branch_panel.position = Vector2(x, y)
 
 
 func _fill_build() -> void:
-	var cost: int = int(main.balance["towers"]["crossbow"]["levels"][0]["cost"])
+	if _several():
+		for type: String in build_buttons:
+			_fill_type(build_buttons[type], type)
+		return
+	var cost: int = main.battle_input.build_cost(_types[0])
 	var missing: int = cost - int(main.sim.gold)
 	var text: String = "Арбалет · %d" % cost
 	if missing > 0:
 		text += " · не хватает %d" % missing
 	build_button.text = text
 	# Кнопка остаётся нажимаемой, но выглядит неактивной.
-	build_button.modulate = Color(0.68, 0.68, 0.72) if missing > 0 else Color.WHITE
+	build_button.modulate = UNAFFORDABLE if missing > 0 else Color.WHITE
 	build_button.custom_minimum_size.x = 370 if missing > 0 else 240
 
 
+# compact — в режиме постройки кнопки уже: название и число на разных строках.
+func _fill_type(button: Button, type: String, compact: bool = false) -> void:
+	var cost: int = main.battle_input.build_cost(type)
+	var missing: int = cost - int(main.sim.gold)
+	var text: String = "%s · %d" % [SHORT_NAMES[type], cost]
+	if compact:
+		text = "%s\n%s" % [SHORT_NAMES[type],
+			"не хватает %d" % missing if missing > 0 else "цена %d" % cost]
+	elif missing > 0:
+		text += "\nне хватает %d" % missing
+	button.text = text
+	button.modulate = UNAFFORDABLE if missing > 0 else Color.WHITE
+
+
 func _fill_mode() -> void:
+	var type: String = main.battle_input.build_type
+	for other: String in mode_buttons:
+		var button: Button = mode_buttons[other]
+		_fill_type(button, other, true)
+		# Выбранный тип — в толстой светлой рамке.
+		if other == type:
+			button.add_theme_stylebox_override("normal",
+				UiTheme.box(Color("8d5c28"), UiTheme.TEXT, 4))
+		else:
+			button.remove_theme_stylebox_override("normal")
 	var preview: Dictionary = main.ui_state["build_preview"]
 	confirm_button.visible = main.battle_input.preview_from_touch and not preview.is_empty()
 	if preview.is_empty():
 		mode_label.text = "Выберите клетку"
 		mode_label.add_theme_color_override("font_color", UiTheme.TEXT)
 		return
-	var result: Dictionary = main.sim.can_build(preview["cell"])
-	var cost: int = int(main.balance["towers"]["crossbow"]["levels"][0]["cost"])
+	var result: Dictionary = main.sim.can_build(preview["cell"], type)
+	var cost: int = main.battle_input.build_cost(type)
 	confirm_button.disabled = not result["ok"]
 	if result["ok"]:
-		mode_label.text = "Можно строить · цена %d · дальность %s" % [cost, _number(preview["range"])]
+		mode_label.text = "Можно строить · цена %d · дальность %s" % [
+			cost, _number(preview["range"])]
 		mode_label.add_theme_color_override("font_color", UiTheme.GOOD)
-	else:
-		mode_label.text = "Нельзя: %s · цена %d" % [main.battle_input.reason_text(result), cost]
-		mode_label.add_theme_color_override("font_color", Color("ff8a78"))
+		return
+	var reason: String = main.battle_input.reason_text(result)
+	# Причины с заглавной буквы — готовая фраза.
+	if result["reason"] != "water":
+		reason = "Нельзя: %s" % reason
+	mode_label.text = "%s · цена %d" % [reason, cost]
+	mode_label.add_theme_color_override("font_color", Color("ff8a78"))
 
 
 func _number(value: float) -> String:
@@ -211,31 +357,45 @@ func _number(value: float) -> String:
 
 func _stat(title: String, now: Dictionary, next: Dictionary, key: String) -> String:
 	var text: String = "%s %s" % [title, _number(now[key])]
-	if not next.is_empty():
+	if not next.is_empty() and next[key] != now[key]:
 		text += " → %s" % _number(next[key])
 	return text
 
 
+func _stats_line(now: Dictionary, next: Dictionary, range_title: String = "Дальность") -> String:
+	var parts: Array[String] = [_stat("Урон", now, next, "damage"),
+		_stat(range_title, now, next, "range"), _stat("Выстр./с", now, next, "rate")]
+	if now.has("radius"):
+		parts.append(_stat("Радиус", now, next, "radius"))
+	return " · ".join(parts)
+
+
 func _fill_card(tower: RefCounted) -> void:
 	var sim: RefCounted = main.sim
-	var levels: Array = main.balance["towers"]["crossbow"]["levels"]
-	var now: Dictionary = levels[tower.level - 1]
-	var max_level: int = main.sim.mission["max_level"]
-	var next: Dictionary = levels[tower.level] if tower.level < max_level else {}
-	card_title.text = "Арбалет · уровень %s" % ROMAN[tower.level - 1]
+	var family: Dictionary = main.balance["towers"][tower.type]
+	var now: Dictionary = sim.tower_stats(tower)
+	var cost: int = sim.next_cost(tower)
+	# Обычное улучшение; выбор ветки показывает своя панель.
+	var next: Dictionary = family["levels"][tower.level] if cost >= 0 and tower.level < 4 else {}
+	var title: String = "%s · уровень %s" % [SHORT_NAMES[tower.type], ROMAN[tower.level - 1]]
+	if tower.branch != "":
+		title += " «%s»" % now["name"]
 	if not next.is_empty():
-		card_title.text += " → %s · цена %d" % [ROMAN[tower.level], next["cost"]]
-	card_stats.text = "%s · %s · %s" % [_stat("Урон", now, next, "damage"),
-		_stat("Дальность", now, next, "range"), _stat("Выстр./с", now, next, "rate")]
+		title += " → %s · цена %d" % [ROMAN[tower.level], next["cost"]]
+	title += " · HP %d/%d" % [ceili(tower.hp), int(tower.max_hp)]
+	if not next.is_empty():
+		title += " → %d" % int(next["hp"])
+	card_title.text = title
+	card_stats.text = _stats_line(now, next)
 
-	var check: Dictionary = sim.can_upgrade(tower.id)
-	upgrade_button.disabled = not check["ok"]
-	if next.is_empty():
+	upgrade_button.visible = not (tower.level == 4 and cost >= 0)
+	upgrade_button.disabled = cost < 0 or cost > int(sim.gold)
+	if cost < 0:
 		upgrade_button.text = "Макс. уровень"
-	elif check["reason"] == "no_gold":
-		upgrade_button.text = "Не хватает %d" % check["missing"]
+	elif cost > int(sim.gold):
+		upgrade_button.text = "Не хватает %d" % (cost - int(sim.gold))
 	else:
-		upgrade_button.text = "Улучшить · %d" % next["cost"]
+		upgrade_button.text = "Улучшить · %d" % cost
 
 	var linked: bool = sim.hero.alive and sim.link_target_id == tower.id
 	link_button.disabled = not sim.hero.alive
@@ -246,3 +406,21 @@ func _fill_card(tower: RefCounted) -> void:
 		card_status.text = "Связь активна" if sim.link_active else "Идёт к башне"
 	else:
 		card_status.text = ""
+
+
+func _fill_branches(tower: RefCounted) -> void:
+	_make_branches(tower.type)
+	var now: Dictionary = main.sim.tower_stats(tower)
+	var rows: Dictionary = main.balance["towers"][tower.type]["branches"]
+	for branch: String in branch_buttons:
+		var row: Dictionary = rows[branch]
+		var button: Button = branch_buttons[branch]
+		var missing: int = int(row["cost"]) - int(main.sim.gold)
+		var head: String = "%s · %d" % [row["name"], row["cost"]]
+		if missing > 0:
+			head += " · не хватает %d" % missing
+		var stats: String = _stats_line(now, row, "Даль").replace("Выстр./с", "Темп")
+		if now.has("radius"):
+			stats = stats.replace("Радиус", "Рад.")
+		button.text = "%s\n%s\n%s" % [head, row["note"], stats]
+		button.disabled = missing > 0

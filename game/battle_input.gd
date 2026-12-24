@@ -13,11 +13,17 @@ const MARKER_TIME: float = 0.9
 const REASONS: Dictionary = {
 	"road": "здесь дорога", "wall": "стена", "gate": "ворота", "shortcut": "короткий проход",
 	"occupied": "клетка занята", "out_of_bounds": "вне поля", "hero_dead": "Страж пал",
-	"unreachable": "туда не пройти",
+	"unreachable": "туда не пройти", "water": "На воде строить нельзя",
+	"no_type": "эту башню здесь не построить", "choose_branch": "выберите ветку",
+	"max_level": "предел уровня", "no_tower": "башни нет", "already_linked": "уже связана",
+	"finished": "бой окончен", "not_ready": "ещё рано", "not_available": "недоступно",
+	"cooldown": "ещё не готово", "no_target": "Рядом нет врагов",
 }
 
 var main: Node
 var build_mode: bool = false
+# Какую башню ставим.
+var build_type: String = "crossbow"
 # Предпросмотр поставлен касанием: для постройки нужно подтверждение.
 var preview_from_touch: bool = false
 # Только для показа: {} или {pos, ok, text, left}.
@@ -43,7 +49,10 @@ func setup(p_main: Node) -> void:
 	main.battle_restarted.connect(reset)
 	main.sim_event.connect(func(event: Dictionary) -> void:
 		if event["type"] == "finished":
-			reset())
+			reset()
+		elif event["type"] == "tower_destroyed" \
+				and event["tower_id"] == main.ui_state["selected_tower_id"]:
+			close_card())
 
 
 func reset() -> void:
@@ -58,9 +67,20 @@ func drop_press() -> void:
 	_dragged = false
 
 
-func enter_build_mode() -> void:
-	if main.sim.phase == "finished" or main.sim.gold < _build_cost():
+# Открывает режим постройки; уже открытый — переключает тип башни.
+func enter_build_mode(type: String = "crossbow") -> void:
+	if main.sim.phase == "finished":
 		return
+	if build_mode:
+		build_type = type
+		var preview: Dictionary = main.ui_state["build_preview"]
+		if not preview.is_empty():
+			preview["range"] = _build_range()
+			_refresh_preview()
+		return
+	if main.sim.gold < build_cost(type):
+		return
+	build_type = type
 	close_card()
 	drop_press()
 	marker = {}
@@ -84,7 +104,7 @@ func confirm_build() -> void:
 	var preview: Dictionary = main.ui_state["build_preview"]
 	if not build_mode or preview.is_empty():
 		return
-	var result: Dictionary = main.sim.build(preview["cell"])
+	var result: Dictionary = main.sim.build(preview["cell"], build_type)
 	if not result["ok"]:
 		_refresh_preview()
 		return
@@ -218,8 +238,11 @@ func _tap(pos: Vector2) -> void:
 	if result["ok"]:
 		marker = {"pos": main.iso.to_screen(Vector2(cell)), "ok": true, "text": "", "left": MARKER_TIME}
 	elif result["reason"] != "out_of_bounds":
-		marker = {"pos": main.iso.to_screen(Vector2(cell)), "ok": false,
-			"text": reason_text(result).capitalize() if result["reason"] == "wall" else reason_text(result),
+		var text: String = reason_text(result)
+		if result["reason"] == "wall":
+			# Река для стража — тоже преграда.
+			text = "Здесь вода" if main.sim.map.cell_class(cell) == "water" else text.capitalize()
+		marker = {"pos": main.iso.to_screen(Vector2(cell)), "ok": false, "text": text,
 			"left": MARKER_TIME}
 
 
@@ -248,7 +271,7 @@ func tower_rect(cell: Vector2i) -> Rect2:
 func _set_preview(pos: Vector2, touch: bool) -> void:
 	preview_from_touch = touch
 	main.ui_state["build_preview"] = {"cell": main.iso.cell_at(pos), "ok": false,
-		"range": main.balance["towers"]["crossbow"]["levels"][0]["range"]}
+		"range": _build_range()}
 	_refresh_preview()
 
 
@@ -256,11 +279,15 @@ func _set_preview(pos: Vector2, touch: bool) -> void:
 func _refresh_preview() -> void:
 	var preview: Dictionary = main.ui_state["build_preview"]
 	if not preview.is_empty():
-		preview["ok"] = main.sim.can_build(preview["cell"])["ok"]
+		preview["ok"] = main.sim.can_build(preview["cell"], build_type)["ok"]
 
 
-func _build_cost() -> int:
-	return int(main.balance["towers"]["crossbow"]["levels"][0]["cost"])
+func build_cost(type: String) -> int:
+	return int(main.balance["towers"][type]["levels"][0]["cost"])
+
+
+func _build_range() -> float:
+	return main.balance["towers"][build_type]["levels"][0]["range"]
 
 
 func _process(delta: float) -> void:
@@ -282,7 +309,7 @@ func _draw_cells() -> void:
 	var map: RefCounted = main.sim.map
 	for y in range(map.height):
 		for x in range(map.width):
-			var reason: String = main.sim.can_build(Vector2i(x, y))["reason"]
+			var reason: String = main.sim.can_build(Vector2i(x, y), build_type)["reason"]
 			if reason != "" and reason != "no_gold":
 				continue
 			var outline: PackedVector2Array = main.iso.diamond(Vector2(x, y), 0.34)
@@ -307,7 +334,8 @@ func _draw_marker() -> void:
 		_marker_layer.draw_line(at - dir, at + dir, dark, 8.0, true)
 		_marker_layer.draw_line(at - dir, at + dir, Color(UiTheme.DANGER, alpha), 4.0, true)
 	var font: Font = ThemeDB.fallback_font
-	var width: float = font.get_string_size(marker["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, UiTheme.FONT_SMALL).x
+	var width: float = font.get_string_size(marker["text"], HORIZONTAL_ALIGNMENT_LEFT, -1,
+		UiTheme.FONT_SMALL).x
 	var text_at: Vector2 = at + Vector2(-width * 0.5, -20.0)
 	_marker_layer.draw_string_outline(font, text_at, marker["text"], HORIZONTAL_ALIGNMENT_LEFT, -1,
 		UiTheme.FONT_SMALL, 6, dark)
