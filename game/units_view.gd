@@ -143,6 +143,10 @@ func _draw() -> void:
 	for item: Dictionary in items:
 		(item["draw"] as Callable).call(self)
 		draw_set_transform(Vector2.ZERO)
+	# Таблички уровня — поверх фигур: соседняя башня их не закрывает.
+	for tower: RefCounted in sim.towers:
+		if tower.level >= 2:
+			_draw_level_plate(tower)
 	_draw_tracers()
 	for bar: Dictionary in bars:
 		_draw_bar(bar)
@@ -294,10 +298,14 @@ func _draw_tower(_canvas: CanvasItem, tower: RefCounted) -> void:
 	draw_line(left, at - dir * 8.0, Color("e9e2cc"), 1.2, true)
 	draw_line(right, at - dir * 8.0, Color("e9e2cc"), 1.2, true)
 	draw_line(at - dir * 8.0, at + dir * 24.0, Color("2a2a30"), 2.5, true)
-	if upgraded:
-		draw_rect(Rect2(-12, -8, 24, 20), OUTLINE)
-		draw_rect(Rect2(-12, -8, 24, 20), UiTheme.GOLD, false, 1.5)
-		draw_string(ThemeDB.fallback_font, Vector2(-12, 8), "II", HORIZONTAL_ALIGNMENT_CENTER, 24, 18, UiTheme.GOLD)
+
+
+func _draw_level_plate(tower: RefCounted) -> void:
+	draw_set_transform(main.iso.to_screen(Vector2(tower.cell)), 0.0, Vector2.ONE * main.iso.zoom)
+	draw_rect(Rect2(-12, -8, 24, 20), OUTLINE)
+	draw_rect(Rect2(-12, -8, 24, 20), UiTheme.GOLD, false, 1.5)
+	draw_string(ThemeDB.fallback_font, Vector2(-12, 8), "II", HORIZONTAL_ALIGNMENT_CENTER, 24, 18, UiTheme.GOLD)
+	draw_set_transform(Vector2.ZERO)
 
 
 func _draw_tracers() -> void:

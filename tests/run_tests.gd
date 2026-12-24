@@ -22,6 +22,8 @@ var _catcher := ErrorCatcher.new()
 
 func _initialize() -> void:
 	OS.add_logger(_catcher)
+	# Тестам сцены нужно готовое дерево; дальше они могут ждать кадры через await.
+	await process_frame
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var filter: String = args[0] if not args.is_empty() else ""
 	var passed: int = 0
@@ -45,7 +47,8 @@ func _initialize() -> void:
 				continue
 			errors_before = _catcher.count
 			var test: RefCounted = script.new()
-			test.call(name)
+			# Обычный тест возвращается сразу, асинхронный — после своего последнего await.
+			await test.call(name)
 			var problems: Array = test.errors.duplicate()
 			if _catcher.count != errors_before:
 				problems.append("ошибка выполнения: " + _catcher.last)

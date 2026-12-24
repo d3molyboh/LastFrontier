@@ -1,49 +1,274 @@
-# Итоги (минимальная заготовка, наполняется в 01.8).
+# Итоги боя: исход, причина нулевого опыта, прогресс и повтор.
+# Только показывает запись из ProfileStore: ничего не начисляет и не пишет.
 extends Control
 
 signal replay_requested
 
 const UiTheme = preload("res://game/ui_theme.gd")
+const Progression = preload("res://sim/progression.gd")
+
+const PANEL_WIDTH: float = 640.0
+# Ниже этой высоты экрана показатели встают в две колонки.
+const TWO_COLUMNS_BELOW: float = 900.0
+const FADE_TIME: float = 0.2
+
+
+# Форма значка различает исходы без цвета: звезда, башня, разрушенные ворота.
+class OutcomeIcon extends Control:
+	const Palette = preload("res://game/ui_theme.gd")
+	var kind: String = "victory"
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(64, 64)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func set_kind(p_kind: String) -> void:
+		kind = p_kind
+		queue_redraw()
+
+	func _draw() -> void:
+		var c: Vector2 = size * 0.5
+		match kind:
+			"victory":
+				var star := PackedVector2Array()
+				for i in range(10):
+					var radius: float = 30.0 if i % 2 == 0 else 13.0
+					star.append(c + Vector2.from_angle(-PI / 2.0 + i * PI / 5.0) * radius)
+				draw_colored_polygon(star, Palette.GOLD)
+			"hero_dead":
+				var stone := Color("b7bfcc")
+				draw_rect(Rect2(c + Vector2(-17, -14), Vector2(34, 42)), stone)
+				draw_rect(Rect2(c + Vector2(-23, -18), Vector2(46, 8)), stone)
+				for x: float in [-23.0, -5.0, 13.0]:
+					draw_rect(Rect2(c + Vector2(x, -30), Vector2(10, 14)), stone)
+				draw_rect(Rect2(c + Vector2(-4, -2), Vector2(8, 16)), Color("1c1a1f"))
+			_:
+				# Две разошедшиеся половины ворот.
+				draw_colored_polygon(PackedVector2Array([c + Vector2(-28, -26), c + Vector2(-4, -26),
+					c + Vector2(-12, -8), c + Vector2(-3, 8), c + Vector2(-10, 28), c + Vector2(-28, 28)]),
+					Palette.DANGER)
+				draw_colored_polygon(PackedVector2Array([c + Vector2(8, -26), c + Vector2(28, -22),
+					c + Vector2(24, 30), c + Vector2(4, 28), c + Vector2(11, 8), c + Vector2(2, -8)]),
+					Palette.DANGER)
+
 
 var main: Node
-var _title: Label
-var _details: Label
+var panel: PanelContainer
+var last_header: Label
+var icon: OutcomeIcon
+var title_label: Label
+var outcome_label: Label
+var columns: GridContainer
+var gate_label: Label
+var duration_label: Label
+var kills_label: Label
+var xp_label: Label
+var reason_label: Label
+var level_label: Label
+var xp_bar: ProgressBar
+var xp_bar_label: Label
+var level_up_panel: PanelContainer
+var level_up_label: Label
+var unsaved_label: Label
+var action_button: Button
+
+var _center: CenterContainer
+var _fade: Tween
+var _showing_last: bool = false
 
 
 func setup(p_main: Node) -> void:
 	main = p_main
 	theme = UiTheme.make_theme()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# Затемнение и сама панель забирают нажатия: поле под ними их не получает.
+	mouse_filter = Control.MOUSE_FILTER_STOP
 	var shade := ColorRect.new()
 	shade.color = Color(0, 0, 0, 0.6)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(shade)
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
-	var panel := PanelContainer.new()
-	center.add_child(panel)
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 12)
-	panel.add_child(column)
-	_title = UiTheme.label("", UiTheme.FONT_BIG)
-	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(_title)
-	_details = UiTheme.label()
-	column.add_child(_details)
-	var replay: Button = UiTheme.button("Сыграть снова", 300)
-	replay.pressed.connect(func() -> void: replay_requested.emit())
-	column.add_child(replay)
+	_center = CenterContainer.new()
+	_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_center)
+	_build()
+	get_viewport().size_changed.connect(_relayout)
 	main.battle_restarted.connect(hide)
 	hide()
 
 
+func _build() -> void:
+	panel = PanelContainer.new()
+	panel.custom_minimum_size.x = PANEL_WIDTH
+	_center.add_child(panel)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 10)
+	panel.add_child(column)
+
+	last_header = _centered("Последний итог", UiTheme.FONT_SMALL, UiTheme.TEXT_DIM)
+	column.add_child(last_header)
+	var head := HBoxContainer.new()
+	head.alignment = BoxContainer.ALIGNMENT_CENTER
+	head.add_theme_constant_override("separation", 16)
+	column.add_child(head)
+	icon = OutcomeIcon.new()
+	head.add_child(icon)
+	var names := VBoxContainer.new()
+	names.alignment = BoxContainer.ALIGNMENT_CENTER
+	head.add_child(names)
+	title_label = UiTheme.label("", UiTheme.FONT_BIG)
+	names.add_child(title_label)
+	outcome_label = UiTheme.label()
+	names.add_child(outcome_label)
+	column.add_child(HSeparator.new())
+
+	columns = GridContainer.new()
+	columns.add_theme_constant_override("h_separation", 24)
+	columns.add_theme_constant_override("v_separation", 10)
+	column.add_child(columns)
+	var battle: VBoxContainer = _half()
+	gate_label = _line(battle)
+	duration_label = _line(battle)
+	kills_label = _line(battle)
+	var progress: VBoxContainer = _half()
+	xp_label = _line(progress)
+	reason_label = _line(progress, UiTheme.FONT_SMALL, UiTheme.ACCENT)
+	level_label = _line(progress)
+	xp_bar = ProgressBar.new()
+	xp_bar.show_percentage = false
+	xp_bar.custom_minimum_size.y = 28
+	xp_bar.add_theme_stylebox_override("background", UiTheme.box(Color("101015"), UiTheme.PANEL_EDGE, 1, 0.0))
+	xp_bar.add_theme_stylebox_override("fill", UiTheme.box(UiTheme.HERO_BLUE, UiTheme.HERO_BLUE, 0, 0.0))
+	progress.add_child(xp_bar)
+	xp_bar_label = _centered("", UiTheme.FONT_SMALL, UiTheme.TEXT)
+	xp_bar_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	xp_bar_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	xp_bar.add_child(xp_bar_label)
+
+	level_up_panel = PanelContainer.new()
+	level_up_panel.add_theme_stylebox_override("panel", UiTheme.box(Color("22361f"), UiTheme.GOOD, 2, 8.0))
+	column.add_child(level_up_panel)
+	level_up_label = _centered("", UiTheme.FONT_SIZE, UiTheme.TEXT)
+	level_up_panel.add_child(level_up_label)
+	unsaved_label = _centered("Прогресс не сохранён", UiTheme.FONT_SIZE, UiTheme.DANGER)
+	column.add_child(unsaved_label)
+	action_button = UiTheme.button("Сыграть снова", 300)
+	action_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	action_button.pressed.connect(_on_action)
+	column.add_child(action_button)
+
+
+func _centered(text: String, font_size: int, color: Color) -> Label:
+	var result: Label = UiTheme.label(text, font_size, color)
+	result.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return result
+
+
+func _half() -> VBoxContainer:
+	var result := VBoxContainer.new()
+	result.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	result.add_theme_constant_override("separation", 6)
+	columns.add_child(result)
+	return result
+
+
+func _line(box: VBoxContainer, font_size: int = UiTheme.FONT_SIZE, color: Color = UiTheme.TEXT) -> Label:
+	var result: Label = UiTheme.label("", font_size, color)
+	result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	result.custom_minimum_size.x = 280
+	box.add_child(result)
+	return result
+
+
 func show_record(record: Dictionary) -> void:
-	_title.text = "Победа" if record["result"] == "victory" else "Поражение"
-	var reason: String = {"defeat": " (поражение)", "hero_dead": " (страж пал)"}.get(record["zero_reason"], "")
-	_details.text = "Ворота: %d\nСтраж: %s\nОпыт: +%d%s\nУровень: %d → %d" % [
-		record["gate_hp"], "жив" if record["hero_alive"] else "пал", record["awarded_xp"], reason,
-		record["level_before"], record["level_after"]]
-	if not record.get("saved", true):
-		_details.text += "\nПрогресс не сохранён"
+	_showing_last = false
+	_present(record)
+
+
+# Повторный просмотр сохранённого результата: только чтение.
+func show_last(record: Dictionary) -> void:
+	if record.is_empty():
+		return
+	_showing_last = true
+	_present(record)
+
+
+func _present(record: Dictionary) -> void:
+	_fill(record)
+	last_header.visible = _showing_last
+	action_button.text = "Закрыть" if _showing_last else "Сыграть снова"
+	_relayout()
 	show()
+	# Меняется только прозрачность: кнопка нажимается с первого кадра.
+	if _fade != null:
+		_fade.kill()
+	modulate.a = 0.0
+	_fade = create_tween()
+	_fade.tween_property(self, "modulate:a", 1.0, FADE_TIME)
+
+
+func _fill(record: Dictionary) -> void:
+	var kind: String = "defeat"
+	if record.get("result", "") == "victory":
+		kind = "victory" if record.get("hero_alive", false) else "hero_dead"
+	icon.set_kind(kind)
+	title_label.text = {"victory": "Победа", "hero_dead": "Победа · страж пал", "defeat": "Поражение"}[kind]
+	title_label.add_theme_color_override("font_color", UiTheme.DANGER if kind == "defeat" else UiTheme.GOLD)
+	outcome_label.text = {"victory": "Страж выстоял", "hero_dead": "Ворота удержаны башнями",
+		"defeat": "Ворота разрушены"}[kind]
+
+	gate_label.text = "Ворота %d/%d" % [record.get("gate_hp", 0), main.balance["gate_hp"]]
+	var seconds: int = int(record.get("duration", 0.0))
+	duration_label.text = "Длительность %d:%02d" % [seconds / 60, seconds % 60]
+	kills_label.text = "Убито %d из %d" % [record.get("kills", 0), _total_enemies()]
+
+	var awarded: int = record.get("awarded_xp", 0)
+	xp_label.text = "Опыт за бой: накоплено %d, начислено %d" % [record.get("mission_xp", 0), awarded]
+	var reason: String = ""
+	if awarded == 0:
+		reason = {
+			"hero_dead": "Страж пал: опыт этой миссии потерян, прежний уровень сохранён",
+			"defeat": "Поражение: опыт не начисляется, прежний уровень сохранён",
+		}.get(record.get("zero_reason", ""), "")
+	reason_label.text = reason
+	reason_label.visible = reason != ""
+
+	var before: int = record.get("level_before", 1)
+	var after: int = record.get("level_after", before)
+	level_label.text = "Уровень %d → %d" % [before, after]
+	var needed: int = Progression.xp_to_next(main.balance, after)
+	var xp: int = record.get("xp_after", 0)
+	xp_bar.max_value = needed
+	xp_bar.value = xp
+	xp_bar_label.text = "%d / %d" % [xp, needed]
+
+	# В сохранённой записи нет "saved": она уже на диске.
+	var saved: bool = record.get("saved", true)
+	# Несохранённый уровень в следующем бою не действует — не обещаем его.
+	level_up_panel.visible = after > before and saved
+	level_up_label.text = "Новый уровень: +%d здоровья со следующего боя" % (
+		Progression.hero_max_hp(main.balance, after) - Progression.hero_max_hp(main.balance, before))
+	unsaved_label.visible = not saved
+
+
+func _total_enemies() -> int:
+	var total: int = 0
+	for wave: Dictionary in main.balance["waves"]:
+		total += int(wave["pattern"].size() * wave["repeats"])
+	return total
+
+
+func _relayout() -> void:
+	var margins: Dictionary = UiTheme.safe_margins(get_viewport())
+	_center.offset_left = margins["left"]
+	_center.offset_top = margins["top"]
+	_center.offset_right = -margins["right"]
+	_center.offset_bottom = -margins["bottom"]
+	columns.columns = 2 if get_viewport_rect().size.y < TWO_COLUMNS_BELOW else 1
+	panel.reset_size()
+
+
+func _on_action() -> void:
+	if _showing_last:
+		hide()
+	else:
+		replay_requested.emit()
