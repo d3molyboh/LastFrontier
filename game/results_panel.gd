@@ -147,7 +147,9 @@ func _build() -> void:
 	level_up_panel = PanelContainer.new()
 	level_up_panel.add_theme_stylebox_override("panel", UiTheme.box(Color("22361f"), UiTheme.GOOD, 2, 8.0))
 	column.add_child(level_up_panel)
-	level_up_label = _centered("", UiTheme.FONT_SIZE, UiTheme.TEXT)
+	level_up_label = _centered("", UiTheme.FONT_SMALL, UiTheme.TEXT)
+	# Длинные числа переносятся, а не расширяют панель.
+	level_up_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	level_up_panel.add_child(level_up_label)
 	unsaved_label = _centered("Прогресс не сохранён", UiTheme.FONT_SIZE, UiTheme.DANGER)
 	column.add_child(unsaved_label)
@@ -245,8 +247,10 @@ func _fill(record: Dictionary) -> void:
 	var saved: bool = record.get("saved", true)
 	# Несохранённый уровень в следующем бою не действует — не обещаем его.
 	level_up_panel.visible = after > before and saved
-	level_up_label.text = "Новый уровень: +%d здоровья со следующего боя" % (
-		Progression.hero_max_hp(main.balance, after) - Progression.hero_max_hp(main.balance, before))
+	level_up_label.text = "Новый уровень: +%d здоровья и +%s HP/с со следующего боя" % [
+		Progression.hero_max_hp(main.balance, after) - Progression.hero_max_hp(main.balance, before),
+		String.num(Progression.hero_regen(main.balance, after)
+			- Progression.hero_regen(main.balance, before), 2).replace(".", ",")]
 	unsaved_label.visible = not saved
 
 

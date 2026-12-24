@@ -2,6 +2,7 @@
 extends "res://tests/test_case.gd"
 
 const Helpers = preload("res://tests/battle_helpers.gd")
+const Strategies = preload("res://tools/strategies.gd")
 
 const WINDOW := Vector2i(1280, 720)
 const BUILD := Vector2i(8, 4)
@@ -430,3 +431,92 @@ func test_back_and_finish() -> void:
 	assert_false(main.results_panel.visible)
 	assert_true(main.pause_menu.visible and main.sim.paused)
 	await _stop()
+
+
+# Кадры боя подаются вручную с ровным delta.
+func _run_frames(count: int) -> void:
+	for i in range(count):
+		main._process(1.0 / 60.0)
+
+
+func test_speed_button() -> void:
+	await _start()
+	main.set_process(false)
+	var button: Button = main.hud.speed_button
+	assert_eq(button.text, "×1")
+	assert_true(button.get_global_rect().end.x <= main.hud.pause_button.get_global_rect().position.x,
+		"слева от паузы")
+	main.sim.start_wave()
+	for touch: bool in [true, false]:
+		var before: Vector2 = _hero_target()
+		await _press_button(button, touch)
+		assert_eq(main.time_scale, 2.0, "касание=%s" % touch)
+		assert_eq(button.text, "×2")
+		assert_eq(button.arrows, 2, "отличается не только цветом")
+		assert_eq(_hero_target(), before, "кнопка не двигает стража")
+		await _press_button(button, touch)
+		assert_eq(main.time_scale, 1.0)
+		assert_eq(button.text, "×1")
+		assert_eq(button.arrows, 1)
+		assert_eq(_hero_target(), before)
+
+	var start: float = main.sim.time
+	_run_frames(120)
+	var normal: float = main.sim.time - start
+	await _press_button(button, true)
+	start = main.sim.time
+	_run_frames(120)
+	assert_near(main.sim.time - start, normal * 2.0, 2.0 * main.sim.DT + 0.001, "вдвое быстрее")
+
+	# Пауза и конец боя: кнопка не нажимается.
+	main.pause_menu.open()
+	await _frames(2)
+	assert_true(button.disabled, "на паузе")
+	main.pause_menu.close()
+	await _frames(2)
+	assert_false(button.disabled)
+	main.sim.apply_queue([Helpers.hit("gate", 0, 999.0)])
+	_run_frames(1)
+	await _frames(2)
+	assert_true(button.disabled, "после боя")
+
+	# «Сыграть снова» скорость не сбрасывает.
+	await _press_button(main.results_panel.action_button, true)
+	assert_eq(main.sim.phase, "ready")
+	assert_eq(main.time_scale, 2.0)
+	assert_eq(button.text, "×2")
+	assert_false(button.disabled)
+	await _stop()
+
+
+# Бой с командами по шагам sim; fast — с нажатой кнопкой ×2.
+func _fight(fast: bool) -> Dictionary:
+	await _start()
+	main.set_process(false)
+	if fast:
+		await _press_button(main.hud.speed_button, true)
+	var player := Strategies.new("mobile", "gate")
+	main.sim_stepping.connect(func() -> void: player.tick(main.sim))
+	player.tick(main.sim)
+	main.sim.start_wave()
+	var frames: int = 0
+	while main.sim.phase != "finished" and frames < 40000:
+		main._process(1.0 / 60.0)
+		frames += 1
+	var result: Dictionary = main.sim.outcome.duplicate()
+	result.erase("attempt_id")
+	result["hero_hp"] = main.sim.hero.hp
+	result["frames"] = frames
+	await _stop()
+	return result
+
+
+func test_speed_does_not_change_outcome() -> void:
+	var normal: Dictionary = await _fight(false)
+	var fast: Dictionary = await _fight(true)
+	assert_true(normal.has("result"), "бой закончился")
+	var ratio: float = float(normal["frames"]) / maxf(1.0, float(fast["frames"]))
+	assert_near(ratio, 2.0, 0.01, "кадров вдвое меньше")
+	normal.erase("frames")
+	fast.erase("frames")
+	assert_eq(fast, normal)

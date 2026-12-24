@@ -201,7 +201,10 @@ func test_several_levels_at_once() -> void:
 	_win(main, 200)
 	assert_eq(panel.level_label.text, "Уровень 1 → 3")
 	assert_true(panel.level_up_panel.visible)
-	assert_eq(panel.level_up_label.text, "Новый уровень: +20 здоровья со следующего боя")
+	var hp_gain: int = Progression.hero_max_hp(_balance, 3) - Progression.hero_max_hp(_balance, 1)
+	var regen_gain: float = Progression.hero_regen(_balance, 3) - Progression.hero_regen(_balance, 1)
+	assert_eq(panel.level_up_label.text, "Новый уровень: +%d здоровья и +%s HP/с со следующего боя" % [
+		hp_gain, String.num(regen_gain, 2).replace(".", ",")])
 	assert_eq(panel.xp_bar_label.text, "20 / 120")
 	_drop(main)
 	_finish()

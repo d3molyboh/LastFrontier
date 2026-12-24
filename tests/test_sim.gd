@@ -2,6 +2,7 @@ extends "res://tests/test_case.gd"
 
 const Balance = preload("res://sim/balance.gd")
 const BattleSim = preload("res://sim/battle_sim.gd")
+const Progression = preload("res://sim/progression.gd")
 
 var balance: Dictionary = Balance.load_balance()
 
@@ -293,3 +294,115 @@ func test_repeated_orders_do_not_cancel_enemy_hits() -> void:
 			sim.move_hero(Vector2i(5, 2))
 		sim.step()
 	assert_true(sim.hero.hp <= sim.hero.max_hp - 18.0, "рыцарь продолжает бить")
+
+
+func _delay_steps() -> int:
+	return ceili(float(balance["hero"]["regen_delay"]) / BattleSim.DT - 0.000001)
+
+
+# Раненый страж в стороне от дороги, задержка уже прошла.
+func _wounded(level: int = 1, missing: float = 100.0) -> BattleSim:
+	var sim := BattleSim.new(balance, level, "test")
+	sim.apply_queue([_hit("hero", 0, missing)])
+	_steps(sim, _delay_steps() - 1)
+	return sim
+
+
+func test_regen_waits_after_hit() -> void:
+	var sim := _wounded()
+	var hp: float = sim.hero.max_hp - 100.0
+	assert_near(sim.hero.hp, hp, 0.001, "до конца задержки")
+	assert_false(sim.hero.regen_active)
+	sim.step()
+	assert_near(sim.hero.hp, hp + sim.hero.regen * BattleSim.DT)
+	assert_true(sim.hero.regen_active)
+	sim.apply_queue([_hit("hero", 0, 10.0)])
+	assert_false(sim.hero.regen_active)
+	var after: float = sim.hero.hp
+	_steps(sim, _delay_steps() - 1)
+	assert_near(sim.hero.hp, after, 0.001, "удар начинает задержку заново")
+
+
+func test_regen_delay_counts_from_battle_start() -> void:
+	var sim := _sim()
+	sim.hero.hp = 100.0
+	_steps(sim, _delay_steps() - 1)
+	assert_near(sim.hero.hp, 100.0)
+	sim.step()
+	assert_true(sim.hero.hp > 100.0)
+
+
+func test_no_regen_while_holding() -> void:
+	var sim := _sim_with_guard()
+	sim.hero.hp = 100.0
+	sim.hero.quiet_ticks = _delay_steps()
+	var enemy := sim.spawn_enemy("infantry", 4.0)
+	sim.step()
+	assert_true(enemy.held)
+	# До первого удара врага (замах) восстановления тоже нет.
+	assert_near(sim.hero.hp, 100.0)
+	assert_false(sim.hero.regen_active)
+
+
+func test_regen_rate_by_level() -> void:
+	for level: int in [1, 3]:
+		var sim := _wounded(level)
+		var rate: float = balance["hero"]["regen"] + balance["progression"]["regen_per_level"] * (level - 1)
+		assert_near(Progression.hero_regen(balance, level), rate)
+		var before: float = sim.hero.hp
+		_steps(sim, 90)
+		assert_near(sim.hero.hp - before, rate * 90 * BattleSim.DT, 0.001, "уровень %d" % level)
+
+
+func test_hero_hp_by_level() -> void:
+	for level: int in [1, 2, 5]:
+		var sim := BattleSim.new(balance, level, "test")
+		var hp: int = balance["hero"]["hp"] + balance["progression"]["hp_per_level"] * (level - 1)
+		assert_near(sim.hero.max_hp, hp)
+		assert_near(sim.hero.hp, hp)
+
+
+func test_regen_stops_at_max_and_works_on_the_move() -> void:
+	var sim := _wounded(1, 0.5)
+	sim.move_hero(Vector2i(6, 4))
+	sim.step()
+	assert_true(sim.hero.moving and sim.hero.regen_active, "на ходу")
+	_steps(sim, 60)
+	assert_eq(sim.hero.hp, sim.hero.max_hp)
+	assert_false(sim.hero.regen_active)
+
+
+func test_dead_hero_does_not_regen() -> void:
+	var sim := _sim()
+	sim.apply_queue([_hit("hero", 0, 1000.0)])
+	_steps(sim, _delay_steps() + 60)
+	assert_eq(sim.hero.hp, 0.0)
+	assert_false(sim.hero.alive)
+	assert_false(sim.hero.regen_active)
+
+
+func test_pause_stops_regen_and_delay() -> void:
+	var sim := _wounded()
+	sim.set_paused(true)
+	var before: float = sim.hero.hp
+	_steps(sim, 300)
+	assert_eq(sim.hero.hp, before)
+	sim.set_paused(false)
+	sim.step()
+	assert_true(sim.hero.hp > before)
+
+
+# Лечение идёт до урона того же шага: гибель решает весь урон шага.
+func test_hit_in_the_same_step_as_regen() -> void:
+	for spare: float in [0.5, 1.5]:
+		var sim := _wounded()
+		var heal: float = sim.hero.regen * BattleSim.DT
+		sim.hero.hp = 10.0
+		# Два врага добивают стража в тот же шаг, в который идёт лечение.
+		var queue: Array = [_hit("hero", 0, 5.0), _hit("hero", 0, 5.0 + spare * heal)]
+		sim._regen_hero()
+		assert_near(sim.hero.hp, 10.0 + heal)
+		sim.apply_queue(queue)
+		assert_eq(sim.hero.alive, spare < 1.0, "урон сверх запаса — %f лечения" % spare)
+		assert_eq(sim.hero.quiet_ticks, 0)
+		assert_false(sim.hero.regen_active)

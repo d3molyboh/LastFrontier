@@ -37,7 +37,8 @@ var results_panel: ResultsPanel
 # Только для показа: {} или {cell, ok, range}; -1 — башня не выбрана.
 var ui_state: Dictionary = {"build_preview": {}, "selected_tower_id": -1}
 
-# Ускорение и остановка цикла для отладочного прогона.
+# Скорость боя (кнопка ×1/×2, отладочный прогон) и остановка цикла для прогона.
+# restart() скорость не сбрасывает.
 var time_scale: float = 1.0
 var max_steps: int = 8
 var hold: bool = false
@@ -125,7 +126,7 @@ func _process(delta: float) -> void:
 	_dispatch_events()
 	if not hold and not sim.paused:
 		# Эффекты догорают и после конца боя.
-		units_view.advance(delta)
+		units_view.advance(delta * time_scale)
 	if not hold and not sim.paused and sim.phase != "finished":
 		_accumulator += delta * time_scale
 		var steps: int = 0

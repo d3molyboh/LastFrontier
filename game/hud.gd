@@ -7,6 +7,8 @@ const BattleSim = preload("res://sim/battle_sim.gd")
 
 const NAMES: Dictionary = {"infantry": "пехотинец", "runner": "бегун", "knight": "рыцарь"}
 const WAVE_WIDTH: float = 320.0
+# Ширина блока стража: с запасом под «+1,25/с», чтобы панель не прыгала.
+const HERO_WIDTH: float = 220.0
 
 
 class Icon extends Control:
@@ -48,6 +50,30 @@ class Icon extends Control:
 				Units.draw_figure(self, kind)
 
 
+# Глифа «▶» в шрифте нет: значки скорости рисуются, число пишется текстом.
+class SpeedButton extends Button:
+	const Palette = preload("res://game/ui_theme.gd")
+	var arrows: int = 1
+
+	func show_speed(speed: float) -> void:
+		var value: String = str(int(speed)) if speed == floorf(speed) else String.num(speed, 2).replace(".", ",")
+		var label: String = "×" + value
+		var count: int = 2 if speed > 1.0 else 1
+		if text != label or arrows != count:
+			text = label
+			arrows = count
+			queue_redraw()
+
+	func _draw() -> void:
+		var color: Color = Palette.TEXT_DIM if disabled else Palette.TEXT
+		var mid: float = size.y * 0.5
+		var x: float = 14.0 if arrows == 2 else 22.0
+		for i in range(arrows):
+			draw_colored_polygon(PackedVector2Array([Vector2(x, mid - 9.0), Vector2(x + 14.0, mid),
+				Vector2(x, mid + 9.0)]), color)
+			x += 15.0
+
+
 var main: Node
 var gate_label: Label
 var hero_label: Label
@@ -55,6 +81,8 @@ var hero_bar: ProgressBar
 var level_label: Label
 var gold_label: Label
 var wave_label: Label
+var regen_label: Label
+var speed_button: SpeedButton
 var pause_button: Button
 var top_panel: PanelContainer
 var wave_panel: PanelContainer
@@ -96,11 +124,20 @@ func _build_top() -> void:
 	hero_box.add_theme_constant_override("separation", 0)
 	hero_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(hero_box)
+	var hero_line := HBoxContainer.new()
+	hero_line.add_theme_constant_override("separation", 6)
+	hero_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hero_box.add_child(hero_line)
 	hero_label = UiTheme.label()
-	hero_box.add_child(hero_label)
+	hero_line.add_child(hero_label)
+	regen_label = UiTheme.label("", UiTheme.FONT_SMALL, UiTheme.GOOD)
+	regen_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	regen_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	regen_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hero_line.add_child(regen_label)
 	hero_bar = ProgressBar.new()
 	hero_bar.show_percentage = false
-	hero_bar.custom_minimum_size = Vector2(170, 9)
+	hero_bar.custom_minimum_size = Vector2(HERO_WIDTH, 9)
 	hero_bar.add_theme_stylebox_override("background", UiTheme.box(Color("101015"), UiTheme.PANEL_EDGE, 1, 0.0))
 	hero_bar.add_theme_stylebox_override("fill", UiTheme.box(Color("6fc1ff"), Color("6fc1ff"), 0, 0.0))
 	hero_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -115,9 +152,21 @@ func _build_top() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(spacer)
+	speed_button = SpeedButton.new()
+	speed_button.custom_minimum_size = Vector2(96, UiTheme.BUTTON_HEIGHT)
+	speed_button.focus_mode = Control.FOCUS_NONE
+	speed_button.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	speed_button.show_speed(main.time_scale)
+	speed_button.pressed.connect(_toggle_speed)
+	row.add_child(speed_button)
 	pause_button = UiTheme.button("II Пауза", 140)
 	pause_button.pressed.connect(func() -> void: main.pause_menu.open())
 	row.add_child(pause_button)
+
+
+func _toggle_speed() -> void:
+	main.time_scale = 1.0 if main.time_scale > 1.0 else 2.0
+	speed_button.show_speed(main.time_scale)
 
 
 func _item(row: HBoxContainer, width: float) -> Label:
@@ -189,6 +238,9 @@ func _process(_delta: float) -> void:
 	gate_label.text = "Ворота %d/%d" % [sim.gate_hp, sim.gate_max_hp]
 	var hp: int = ceili(sim.hero.hp)
 	hero_label.text = "Страж %d/%d" % [hp, int(sim.hero.max_hp)] if sim.hero.alive else "Страж пал"
+	regen_label.text = _rate(sim.hero.regen) if sim.hero.regen_active and sim.phase != "finished" else ""
+	speed_button.show_speed(main.time_scale)
+	speed_button.disabled = sim.paused or sim.phase == "finished"
 	hero_bar.max_value = sim.hero.max_hp
 	hero_bar.value = sim.hero.hp
 	level_label.text = "Ур. %d" % main.store.level
@@ -196,6 +248,11 @@ func _process(_delta: float) -> void:
 	wave_label.text = "Волна %d/%d" % [maxi(1, sim.wave_index + 1), total]
 	_update_wave_panel(sim, total)
 	_update_banner(sim)
+
+
+# «+1,0/с»: запятая, хотя бы один знак после неё.
+func _rate(value: float) -> String:
+	return "+%s/с" % String.num(value, 2).replace(".", ",")
 
 
 func _update_wave_panel(sim: RefCounted, total: int) -> void:

@@ -6,6 +6,8 @@ const DECISION_INTERVAL: float = 0.3
 const EPS: float = 0.000001
 const RETREAT_HP: float = 0.35
 const RETURN_HP: float = 0.15
+# После отхода восстановившийся страж снова встаёт на пост.
+const REJOIN_HP: float = 0.7
 const HOLD_CELL := Vector2i(3, 6)
 const IDLE_CELL := Vector2i(0, 6)
 const YARD_CELL := Vector2i(0, 6)
@@ -95,6 +97,8 @@ func _mobile(sim: RefCounted) -> void:
 				_go(sim, _intercept_cell(sim, _leaker(sim)))
 			_link_here(sim)
 			return
+	if _state == "retreat" and hp >= REJOIN_HP:
+		_state = "up"
 	if _state != "retreat" and hp < RETREAT_HP:
 		_state = "retreat"
 	if _state == "retreat":

@@ -18,6 +18,12 @@ class Hero extends RefCounted:
 	var moving: bool = false
 	var held_ids: Array[int] = []
 	var attack_cd: float = 0.0
+	# HP в секунду вне боя.
+	var regen: float = 0.0
+	# Идёт ли восстановление (для показа).
+	var regen_active: bool = false
+	# Шагов с последнего полученного удара или начала боя.
+	var quiet_ticks: int = 0
 
 
 class Enemy extends RefCounted:
@@ -72,6 +78,7 @@ func _init(p_balance: Dictionary, hero_level: int, p_attempt_id: String) -> void
 	gate_hp = gate_max_hp
 	hero.max_hp = Progression.hero_max_hp(balance, hero_level)
 	hero.hp = hero.max_hp
+	hero.regen = Progression.hero_regen(balance, hero_level)
 	hero.pos = Vector2(map.hero_start)
 
 
@@ -98,6 +105,7 @@ func step() -> void:
 	_move_hero_step()
 	_update_holding()
 	tower_system.update_link(self)
+	_regen_hero()
 	var queue: Array[Dictionary] = []
 	_move_enemies(queue)
 	_queue_melee(queue)
@@ -295,6 +303,23 @@ func _release_all() -> void:
 	hero.held_ids.clear()
 
 
+# До очереди урона: гибель по-прежнему решает весь урон шага.
+func _regen_hero() -> void:
+	hero.quiet_ticks += 1
+	hero.regen_active = false
+	if not hero.alive or not hero.held_ids.is_empty():
+		return
+	if hero.quiet_ticks * DT < float(balance["hero"]["regen_delay"]) - EPS:
+		return
+	if hero.hp >= hero.max_hp:
+		return
+	hero.hp = minf(hero.max_hp, hero.hp + hero.regen * DT)
+	# Накопленная погрешность не должна оставлять «почти полный» запас.
+	if hero.max_hp - hero.hp <= EPS:
+		hero.hp = hero.max_hp
+	hero.regen_active = hero.hp < hero.max_hp
+
+
 func _move_enemies(queue: Array[Dictionary]) -> void:
 	for enemy: Enemy in enemies.duplicate():
 		if enemy.held:
@@ -341,6 +366,8 @@ func _apply_damage(item: Dictionary) -> void:
 			if not hero.alive:
 				return
 			hero.hp = maxf(0.0, hero.hp - amount)
+			hero.quiet_ticks = 0
+			hero.regen_active = false
 			emit_event("hero_hit", {"amount": amount, "hp": hero.hp})
 		"gate":
 			gate_hp = maxi(0, gate_hp - roundi(amount))
@@ -363,6 +390,7 @@ func _settle_deaths() -> void:
 		})
 	if hero.alive and hero.hp <= EPS:
 		hero.alive = false
+		hero.regen_active = false
 		hero.moving = false
 		hero.path.clear()
 		_release_all()

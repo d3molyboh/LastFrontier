@@ -3,15 +3,16 @@
 	"gate_hp": 10,
 	"prep_time": 6.0,
 	"hold_windup": 0.5,
-	"progression": {"xp_base": 80, "xp_step": 20, "hp_per_level": 10},
+	"progression": {"xp_base": 80, "xp_step": 20, "hp_per_level": 10, "regen_per_level": 0.1},
 	"hero": {
 		"hp": 220, "damage": 11, "attack_interval": 1.0, "speed": 3.0,
-		"melee_radius": 1.0, "max_held": 2, "link_radius": 1.5
+		"melee_radius": 1.0, "max_held": 2, "link_radius": 1.5,
+		"regen": 0.5, "regen_delay": 2.0
 	},
 	"enemies": {
 		"infantry": {"hp": 48, "speed": 1.0, "dps": 4, "attack_interval": 1.0, "armor": 0, "gate_damage": 1, "gold": 6, "xp": 2},
 		"runner": {"hp": 28, "speed": 1.8, "dps": 3, "attack_interval": 1.0, "armor": 0, "gate_damage": 1, "gold": 4, "xp": 2},
-		"knight": {"hp": 120, "speed": 0.7, "dps": 9, "attack_interval": 1.0, "armor": 4, "gate_damage": 3, "gold": 12, "xp": 4}
+		"knight": {"hp": 120, "speed": 0.7, "dps": 12, "attack_interval": 1.0, "armor": 4, "gate_damage": 3, "gold": 12, "xp": 4}
 	},
 	"crossbow": {
 		"pierce_half_width": 0.35,

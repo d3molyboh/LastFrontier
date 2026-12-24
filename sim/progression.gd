@@ -16,3 +16,8 @@ static func apply_xp(balance: Dictionary, level: int, xp: int, gained: int) -> D
 
 static func hero_max_hp(balance: Dictionary, level: int) -> int:
 	return balance["hero"]["hp"] + balance["progression"]["hp_per_level"] * (level - 1)
+
+
+# HP в секунду вне боя.
+static func hero_regen(balance: Dictionary, level: int) -> float:
+	return balance["hero"]["regen"] + balance["progression"]["regen_per_level"] * (level - 1)

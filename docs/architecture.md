@@ -31,7 +31,7 @@
 
 Состояние (сцена только читает): `phase` (`"ready"` до первой волны, `"wave"`, `"prep"`, `"finished"`), `paused`, `time`, `gold`, `gate_hp`, `gate_max_hp`, `wave_index` (с 0, до первой волны −1), `prep_left`, `mission_xp`, `kills`, `hero`, `enemies`, `towers`, `map`, `outcome` (`{}` до конца боя).
 
-- `hero`: `pos`, `hp`, `max_hp`, `alive`, `path`, `moving`, `held_ids`, `attack_cd`.
+- `hero`: `pos`, `hp`, `max_hp`, `alive`, `path`, `moving`, `held_ids`, `attack_cd`, `regen` (HP/с, по уровню), `regen_active` (идёт ли восстановление, для показа), `quiet_ticks` (шагов с последнего удара).
 - Враг: `id`, `type`, `hp`, `max_hp`, `dist` (пройдено по дороге), `pos`, `held`, `attack_cd`.
 - Башня: `id`, `cell`, `level` (1–2), `cooldown`. Связь: `sim.link_target_id` (приказ, −1 если нет) и `sim.link_active`.
 
@@ -48,11 +48,12 @@
 1. На паузе и после конца боя шаг ничего не делает.
 2. Таймеры волны и появление врагов.
 3. Движение стража, затем удержание. Идущий страж никого не держит. Стоящий держит до двух врагов в радиусе ближнего боя: уже удержанных сохраняет, новых берёт ближайших к воротам.
-4. Движение неудержанных врагов. Дошедший до ворот уходит с поля и ставит в очередь урон воротам.
-5. Удары стража, врагов и выстрелы башен ставят урон в очередь по состоянию до урона. Никто не умирает посреди шага.
-6. `resolve_damage(queue)` применяет всю очередь. Затем один раз фиксируются гибели: золото, XP миссии, смерть стража, освобождение врагов, обрыв связи. Результат не зависит от порядка очереди.
-7. Исход: `outcome.gd`. Поражение проверяется раньше победы.
-8. Конец волны и переход к подготовке.
+4. Восстановление стража (после удержания, до очереди урона): жив, никого не держит, с последнего полученного удара или начала боя прошло не меньше `hero.regen_delay`. Прибавляется `regen * DT`, не выше `max_hp`; идёт и на ходу, и между волнами. Отдельных событий нет. Гибель по-прежнему решает весь урон шага.
+5. Движение неудержанных врагов. Дошедший до ворот уходит с поля и ставит в очередь урон воротам.
+6. Удары стража, врагов и выстрелы башен ставят урон в очередь по состоянию до урона. Никто не умирает посреди шага.
+7. `resolve_damage(queue)` применяет всю очередь. Затем один раз фиксируются гибели: золото, XP миссии, смерть стража, освобождение врагов, обрыв связи. Результат не зависит от порядка очереди.
+8. Исход: `outcome.gd`. Поражение проверяется раньше победы.
+9. Конец волны и переход к подготовке.
 
 Элемент очереди: `{"target": "enemy" | "hero" | "gate", "id": int, "amount": float, "physical": bool}`.
 
@@ -68,13 +69,15 @@
 - `awarded_xp(result, hero_alive, mission_xp) -> int`.
 - `zero_reason(result, hero_alive) -> String`: `""`, `"defeat"`, `"hero_dead"`.
 
-`sim/progression.gd`: `xp_to_next(balance, level)`, `apply_xp(balance, level, xp, gained) -> {"level", "xp"}`, `hero_max_hp(balance, level)`.
+`sim/progression.gd`: `xp_to_next(balance, level)`, `apply_xp(balance, level, xp, gained) -> {"level", "xp"}`, `hero_max_hp(balance, level)`, `hero_regen(balance, level)`.
 
 `BattleSim.outcome`: `attempt_id`, `result`, `hero_alive`, `mission_xp`, `awarded_xp`, `zero_reason`, `gate_hp`, `duration`, `kills`.
 
 `save/profile_store.gd`: `ProfileStore.new(path, balance)`, `load_profile()`, `new_attempt_id()`, `commit(outcome) -> Dictionary`. `commit` пишет прогресс и результат вместе (временный файл, затем переименование) и возвращает запись для экрана итогов: поля `outcome` плюс `level_before`, `xp_before`, `level_after`, `xp_after`. Повторный `commit` с тем же `attempt_id` возвращает сохранённую запись и ничего не меняет. `last_result` хранит последнюю запись.
 
 ## Сцена · `game/`
+
+Скорость боя — `main.time_scale` (кнопка ×1/×2 в `hud.gd`): меняет только число шагов на кадр и темп эффектов, `DT` и правила те же. Сохраняется до выхода из игры, в профиль не пишется.
 
 `main.gd` создаёт `ProfileStore` и `BattleSim`, накапливает время, вызывает `step()`, раздаёт события и при `phase == "finished"` один раз вызывает `store.commit(sim.outcome)`, после чего показывает итоги. Перед `add_child` тест может задать `main.profile_path`; из командной строки путь задаёт `-- --profile=<файл>`. Обычный путь — `user://profile.json`.
 
