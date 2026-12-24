@@ -81,6 +81,12 @@ func _bytes(path: String) -> PackedByteArray:
 	return FileAccess.get_file_as_bytes(path)
 
 
+# Главная кнопка одна: крупнее и стоит последней.
+func _is_main(panel: Control, button: Button) -> bool:
+	var other: Button = panel.map_button if button == panel.action_button else panel.action_button
+	return button.get_index() == 1 and button.custom_minimum_size.y > other.custom_minimum_size.y
+
+
 func test_a5_record_is_saved_once_and_replay_starts_fresh() -> void:
 	await _start()
 	var path: String = _temp_path()
@@ -171,6 +177,7 @@ func test_three_outcomes_and_reasons() -> void:
 	assert_false(panel.unsaved_label.visible)
 	assert_false(panel.last_header.visible)
 	assert_eq(panel.xp_bar_label.text, "40 / 80")
+	assert_true(_is_main(panel, panel.map_button), "после победы главная — дальше")
 
 	main.restart()
 	_win(main, 50, true)
@@ -189,6 +196,7 @@ func test_three_outcomes_and_reasons() -> void:
 	assert_eq(panel.icon.kind, "defeat")
 	assert_eq(panel.gate_label.text, "Ворота 0/10")
 	assert_eq(panel.reason_label.text, "Поражение: опыт не начисляется, прежний уровень сохранён")
+	assert_true(_is_main(panel, panel.action_button), "после поражения главная — ещё раз")
 	assert_eq(panel.xp_bar_label.text, "40 / 80")
 	_drop(main)
 	_finish()
@@ -246,8 +254,8 @@ func test_layout_fits_and_blocks_field() -> void:
 		assert_true(view.encloses(rect), "панель помещается в %s: %s" % [size, rect])
 		assert_near(rect.size.x, 640.0, 1.0, "ширина на %s" % size)
 		assert_true(rect.encloses(panel.action_button.get_global_rect()), "кнопка внутри панели")
-		assert_true(panel.action_button.size.y >= 56.0, "высота кнопки")
-		assert_eq(panel.columns.columns, 2 if size.y < 900 else 1)
+		assert_true(rect.encloses(panel.action_button.get_global_rect()), "кнопка на %s" % size)
+		assert_true(panel.action_button.size.y >= 72.0, "высота кнопки")
 		assert_true(panel.get_global_rect().encloses(view), "перекрывает всё поле")
 		assert_eq(panel.mouse_filter, Control.MOUSE_FILTER_STOP)
 	root.size = old_size

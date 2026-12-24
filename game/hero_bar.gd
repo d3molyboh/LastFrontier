@@ -9,11 +9,11 @@ const Painter = preload("res://game/hero_bar.gd")
 
 const NAMES: Dictionary = {"taunt": "Вызов", "shield": "Щит", "smoke": "Дым", "volley": "Залп",
 	"repair": "Ремонт"}
-const PORTRAIT_SIZE := Vector2(76.0, 76.0)
-const ABILITY_SIZE := Vector2(72.0, 76.0)
-const GAP: int = 6
-const ROW_GAP: int = 4
-const CAPTION_SIZE: int = 18
+const PORTRAIT_SIZE := Vector2(80.0, 80.0)
+const ABILITY_SIZE := Vector2(76.0, 80.0)
+const GAP: int = 10
+const ROW_GAP: int = 10
+const CAPTION_SIZE: int = 20
 const HINT_TIME: float = 1.6
 const FLASH_TIME: float = 0.3
 # Ниже этой доли здоровья портрет мигает красным.
@@ -33,6 +33,15 @@ class PortraitButton extends Button:
 	var alarm: float = 0.0
 	var value: String = ""
 	var regen: String = ""
+	# Ждёт точку: пульсирующее кольцо. Приказ принят: короткая вспышка 0…1.
+	var armed: float = 0.0
+	var flash: float = 0.0
+
+	func show_order(p_armed: float, p_flash: float) -> void:
+		if armed != p_armed or flash != p_flash:
+			armed = p_armed
+			flash = p_flash
+			queue_redraw()
 
 	func show_state(p_share: float, p_selected: bool, p_dead: bool, p_alarm: float) -> void:
 		if share != p_share or selected != p_selected or dead != p_dead or alarm != p_alarm:
@@ -70,28 +79,32 @@ class PortraitButton extends Button:
 		var ring: Color = Color("ffe08a") if selected else Color("9a7438")
 		if alarm > 0.0 and not dead:
 			ring = ring.lerp(Color("ff4a3a"), alarm)
-		draw_arc(c, radius + 0.5, 0.0, TAU, 48, ring, 4.0 if selected else 2.0, true)
+		draw_arc(c, radius + 0.5, 0.0, TAU, 48, ring, 6.0 if selected else 2.0, true)
+		if armed > 0.0:
+			draw_arc(c, radius + 4.0 + 2.0 * armed, 0.0, TAU, 48, Color(1, 1, 1, 0.9), 3.0, true)
+		if flash > 0.0:
+			draw_circle(c, radius, Color(1.0, 0.95, 0.7, 0.55 * flash), true, -1.0, true)
 		_text(value, size.y - 2.0, UiTheme.TEXT, true)
 		if regen != "":
-			_text(regen, 17.0, UiTheme.GOOD, false)
+			_text(regen, 19.0, UiTheme.GOOD, false)
 
 	func _text(text: String, baseline: float, color: Color, plate: bool) -> void:
 		if text == "":
 			return
 		var font: Font = UiTheme.FONT_BOLD
-		var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+		var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
 		var at := Vector2((size.x - width) * 0.5, baseline)
 		if plate:
 			draw_style_box(UiTheme.box(Color(0.05, 0.05, 0.07, 0.92), Color("9a7438"), 1, 0.0),
-				Rect2(at.x - 5.0, baseline - 18.0, width + 10.0, 22.0))
+				Rect2(at.x - 5.0, baseline - 20.0, width + 10.0, 24.0))
 		else:
-			draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 6, Color("0d130a"))
-		draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, color)
+			draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, 6, Color("0d130a"))
+		draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, color)
 
 
 # Значок способности, подпись, круговая заливка восстановления и секунды.
 class AbilityButton extends Button:
-	const ICON_AT := Vector2(36.0, 28.0)
+	const ICON_AT := Vector2(38.0, 30.0)
 	const ICON_RADIUS: float = 22.0
 	var ability: String
 	var caption: Label
@@ -115,8 +128,8 @@ class AbilityButton extends Button:
 		caption.add_theme_color_override("font_outline_color", Color(0.08, 0.04, 0.02, 0.85))
 		caption.add_theme_constant_override("outline_size", 4)
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		caption.position = Vector2(0, 50)
-		caption.size = Vector2(ABILITY_SIZE.x, 22)
+		caption.position = Vector2(0, 52)
+		caption.size = Vector2(ABILITY_SIZE.x, 24)
 		add_child(caption)
 
 	func show_state(p_share: float, p_active: bool, p_seconds: int, p_disabled: bool) -> void:
@@ -170,7 +183,10 @@ var buttons: Dictionary = {}
 var hint: PanelContainer
 var hint_label: Label
 var _hint_left: float = 0.0
+var _hint_row: Control
 var _flash: Dictionary = {}
+# id героя → остаток вспышки принятого приказа.
+var _ordered: Dictionary = {}
 var _clock: float = 0.0
 
 
@@ -233,7 +249,7 @@ func setup(p_main: Node) -> void:
 	add_child(column)
 	hint = PanelContainer.new()
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hint_label = UiTheme.label("", UiTheme.FONT_SMALL)
+	hint_label = UiTheme.label("", CAPTION_SIZE)
 	hint.add_child(hint_label)
 	add_child(hint)
 	hint.hide()
@@ -250,6 +266,7 @@ func _rebuild() -> void:
 	portraits.clear()
 	buttons.clear()
 	_flash.clear()
+	_ordered.clear()
 	_hint_left = 0.0
 	hint.hide()
 	var rows: Array[HBoxContainer] = []
@@ -266,8 +283,8 @@ func _rebuild() -> void:
 		face.focus_mode = Control.FOCUS_NONE
 		for state: String in ["normal", "hover", "pressed", "disabled"]:
 			face.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-		face.pressed.connect(main.battle_input.select_hero.bind(hero.id))
-		UiTheme.add_press_feel(face)
+		# Тап и перетаскивание от портрета разбирает battle_input: нажатие идёт мимо кнопки.
+		face.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(face)
 		portraits[hero.id] = face
 	for name: String in main.sim.abilities:
@@ -282,16 +299,28 @@ func _use(name: String) -> void:
 	if result["ok"]:
 		_hint_left = 0.0
 		return
-	hint_label.text = main.battle_input.reason_text(result, main.sim.abilities[name]["hero"])
+	var reason: String = main.battle_input.reason_text(result, main.sim.abilities[name]["hero"])
+	hint_label.text = reason.left(1).to_upper() + reason.substr(1)
+	_hint_row = buttons[name].get_parent()
 	if result["reason"] == "no_target" and name == "repair":
 		hint_label.text = "Нечего чинить рядом"
 	hint.reset_size()
 	_hint_left = HINT_TIME
 
 
-# Правый край строк: панели внизу не должны заезжать под них.
-func right_edge() -> float:
-	return column.position.x + column.get_combined_minimum_size().x
+# id героя, чей портрет под точкой экрана, или -1.
+func portrait_at(pos: Vector2) -> int:
+	if not is_visible_in_tree():
+		return -1
+	for id: int in portraits:
+		if portraits[id].get_global_rect().has_point(pos):
+			return id
+	return -1
+
+
+# Приказ принят: портрет коротко вспыхивает.
+func flash_order(hero_id: int) -> void:
+	_ordered[hero_id] = FLASH_TIME
 
 
 func _process(delta: float) -> void:
@@ -308,6 +337,10 @@ func _process(delta: float) -> void:
 			_flash[id] -= delta
 			if _flash[id] <= 0.0:
 				_flash.erase(id)
+		for id: int in _ordered.keys():
+			_ordered[id] -= delta
+			if _ordered[id] <= 0.0:
+				_ordered.erase(id)
 	for id: int in portraits:
 		var hero: RefCounted = sim.heroes[id]
 		var share: float = hero.hp / hero.max_hp
@@ -316,6 +349,9 @@ func _process(delta: float) -> void:
 			alarm = maxf(alarm, 0.25 + 0.75 * absf(sin(_clock * 6.0)))
 		portraits[id].show_state(share, hero.alive and main.ui_state["selected_hero_id"] == id,
 			not hero.alive, alarm)
+		var waiting: bool = main.ui_state["armed"] and main.ui_state["selected_hero_id"] == id
+		portraits[id].show_order(0.5 + 0.5 * sin(_clock * 7.0) if waiting else 0.0,
+			_ordered.get(id, 0.0) / FLASH_TIME)
 		var healing: bool = hero.alive and hero.regen_active and sim.phase != "finished"
 		portraits[id].show_numbers("%d/%d" % [ceili(hero.hp), int(hero.max_hp)] if hero.alive
 			else "пал", "+%s/с" % String.num(hero.regen, 2).replace(".", ",") if healing else "")
@@ -323,11 +359,14 @@ func _process(delta: float) -> void:
 		_fill(buttons[name], name)
 	var margins: Dictionary = UiTheme.safe_margins(get_viewport())
 	var view: Vector2 = get_viewport_rect().size
-	var bottom: float = view.y - maxf(UiTheme.BOTTOM_BAR, margins["bottom"] + 80.0) - 8.0
+	var bottom: float = view.y - margins["bottom"]
 	column.size = column.get_combined_minimum_size()
 	column.position = Vector2(margins["left"], bottom - column.size.y)
 	hint.visible = _hint_left > 0.0
-	hint.position = column.position - Vector2(0.0, hint.size.y + 8.0)
+	# Причина отказа — сбоку от строки нажатой кнопки.
+	if hint.visible:
+		var row: Rect2 = _hint_row.get_global_rect()
+		hint.position = Vector2(row.end.x + 10.0, row.get_center().y - hint.size.y * 0.5)
 
 
 func _fill(button: AbilityButton, name: String) -> void:

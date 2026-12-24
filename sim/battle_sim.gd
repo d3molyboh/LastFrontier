@@ -83,7 +83,7 @@ func _init(p_balance: Dictionary, hero_level: int, p_attempt_id: String,
 		added.max_hp = Progression.hero_max_hp(balance, hero_level, type)
 		added.hp = added.max_hp
 		added.regen = Progression.hero_regen(balance, hero_level, type)
-		added.pos = Vector2(map.hero_start)
+		added.pos = Vector2(map.hero_starts[mini(heroes.size(), map.hero_starts.size() - 1)])
 		heroes.append(added)
 	hero = heroes[0]
 

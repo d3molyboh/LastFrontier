@@ -57,16 +57,16 @@ func _press(button: Button) -> void:
 	button.pressed.emit()
 
 
-# Узел выбирается знаком на карте, затем действия идут из его карточки.
+# Узел выбирается знаком на карте, затем бой начинается из нижней плашки.
 func _pick(app: Node, node: String) -> void:
 	_press(app.screen.node_buttons[node])
 	assert_eq(app.screen.selected_node, node)
-	assert_true(app.screen.cards[node].visible, "карточка узла " + node)
+	assert_true(app.screen.card.visible, "плашка узла " + node)
 
 
 func _play(app: Node, node: String) -> Node:
 	_pick(app, node)
-	_press(app.screen.play_buttons[node])
+	_press(app.screen.play_button)
 	var battle: Node = app.battle
 	assert_true(battle != null and app.screen == null, "бой открыт вместо карты")
 	# Кадры подаём вручную.
@@ -116,9 +116,15 @@ func _full_path(route: String) -> void:
 	var app: Node = _app(path)
 	var map: Control = app.screen
 	assert_true(map is ChapterMap, "приложение открывается картой")
-	assert_false(map.play_buttons["gates"].disabled)
-	assert_true(map.play_buttons["bridges"].disabled and map.play_buttons["siege"].disabled)
-	assert_true(map.route_buttons[route].disabled, "берег до первой победы не выбирается")
+	assert_eq(map.selected_node, "gates", "по умолчанию текущий узел")
+	assert_true(map.markers["gates"].current)
+	for node: String in ["bridges", "siege"]:
+		_pick(app, node)
+		assert_true(map.play_button.disabled)
+	_press(map.markers["bridges_" + route])
+	assert_eq(app.store.chapter["route"], "", "берег до первой победы не выбирается")
+	_pick(app, "gates")
+	assert_false(map.play_button.disabled)
 	assert_false(map.final_button.visible)
 	app.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await _tree().process_frame
@@ -158,17 +164,26 @@ func _full_path(route: String) -> void:
 	map = app.screen
 	assert_true(map is ChapterMap)
 	assert_eq(app.store.chapter["items"], [first])
-	assert_eq(map.item_labels[0].text, app.balance["items"][first]["name"])
-	assert_eq(map.state_labels["gates"].text, "Пройден, ворота 10/10")
-	assert_true(map.play_buttons["bridges"].disabled, "берег не выбран")
+	_press(map.item_buttons[0])
+	assert_true(map.popup.visible, "описание предмета")
+	assert_eq(map.popup_name.text, app.balance["items"][first]["name"])
+	assert_eq(map.popup_price.text, app.balance["items"][first]["price"])
+	app.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await _tree().process_frame
+	assert_false(map.popup.visible)
+	assert_true(map.markers["gates"].gate_label.visible)
+	assert_eq(map.markers["gates"].gate_label.text, "10/10")
+	assert_eq(map.selected_node, "bridges", "по умолчанию текущий узел")
+	assert_false(map.play_button.disabled, "берег уже показан в плашке")
+	assert_eq(app.store.chapter["route"], "", "пока не записан")
 
-	# Берег можно менять до прохождения.
+	# Тап по мосту выбирает берег; до прохождения его можно менять.
 	var other: String = "south" if route == "north" else "north"
-	_pick(app, "bridges")
-	_press(map.route_buttons[other])
-	assert_eq(app.store.chapter["route"], other)
-	_press(map.route_buttons[route])
-	assert_eq(app.store.chapter["route"], route)
+	for side: String in [other, route]:
+		_press(map.markers["bridges_" + side])
+		assert_eq(app.store.chapter["route"], side)
+		assert_eq(map.gain_label.text, app.balance["chapter"]["routes"][side]["gain"])
+		assert_eq(map.price_label.text, app.balance["chapter"]["routes"][side]["price"])
 
 	battle = _play(app, "bridges")
 	assert_eq(battle.mission_id, "bridges_" + route)
@@ -179,8 +194,9 @@ func _full_path(route: String) -> void:
 	var second: String = _take_item(app, 2)
 	assert_true(second != first)
 	map = app.screen
-	_pick(app, "bridges")
-	assert_true(map.route_buttons[other].disabled, "пройденный берег не меняется")
+	_press(map.markers["bridges_" + other])
+	assert_eq(app.store.chapter["route"], route, "пройденный берег не меняется")
+	assert_eq(map.selected_route, route)
 
 	# Повтор узла не даёт предмет.
 	battle = _play(app, "gates")
@@ -219,17 +235,21 @@ func _full_path(route: String) -> void:
 	map = app.screen
 	var level: int = app.store.level
 	var xp: int = app.store.xp
+	_press(map.gear_button)
 	_press(map.reset_button)
 	_press(map.dialog.keep_button)
 	assert_false(map.dialog.visible)
 	assert_true(app.store.chapter_finished(), "отмена не сбрасывает")
+	_press(map.gear_button)
 	_press(map.reset_button)
 	_press(map.dialog.confirm_button)
 	assert_eq(app.store.chapter["completed"], {})
 	assert_eq(app.store.chapter["items"], [])
 	assert_eq(app.store.level, level)
 	assert_eq(app.store.xp, xp)
-	assert_true(map.play_buttons["siege"].disabled)
+	assert_eq(map.selected_node, "gates")
+	_pick(app, "siege")
+	assert_true(map.play_button.disabled)
 	assert_false(map.final_button.visible)
 	_drop(app)
 	_finish()
@@ -243,7 +263,24 @@ func test_full_chapter_south() -> void:
 	await _full_path("south")
 
 
-# Все кнопки карты с самым высоким содержимым помещаются на экране.
+# Кнопка на карте без выбранного берега сама записывает показанный.
+func test_play_writes_shown_route() -> void:
+	await _start()
+	var app: Node = _app(_temp_path())
+	app.store.chapter["completed"]["gates"] = {"gate_hp": 10, "gate_max_hp": 10, "hero_alive": true,
+		"goal_met": false, "mission_id": "gates"}
+	app.show_map()
+	var shown: String = app.screen.selected_route
+	assert_eq(app.store.chapter["route"], "")
+	_press(app.screen.play_button)
+	assert_eq(app.store.chapter["route"], shown)
+	assert_true(app.battle != null)
+	app.battle.set_process(false)
+	_drop(app)
+	_finish()
+
+
+# Знаки стоят на точках рисунка, всё помещается и не наезжает.
 func test_map_layout_fits() -> void:
 	await _start()
 	var root: Window = _tree().root
@@ -253,7 +290,7 @@ func test_map_layout_fits() -> void:
 		"pending": {}, "completed": {}}
 	for node: String in ["gates", "bridges", "siege"]:
 		app.store.chapter["completed"][node] = {"gate_hp": 10, "gate_max_hp": 10, "hero_alive": true,
-			"goal_met": false, "mission_id": "bridges_south" if node == "bridges" else node}
+			"goal_met": true, "mission_id": "bridges_south" if node == "bridges" else node}
 	app.show_map()
 	for size: Vector2i in [Vector2i(1280, 720), Vector2i(1600, 720), Vector2i(1280, 960)]:
 		root.size = size
@@ -261,20 +298,23 @@ func test_map_layout_fits() -> void:
 			await _tree().process_frame
 		var map: Control = app.screen
 		var view := Rect2(Vector2.ZERO, map.get_viewport_rect().size)
-		# Карточка видна только у выбранного узла: обходим все.
 		for node: String in ["gates", "bridges", "siege"]:
 			_press(map.node_buttons[node])
 			for i in range(3):
 				await _tree().process_frame
-			var buttons: Array = [map.play_buttons[node], map.reset_button, map.final_button] \
-				+ map.markers.values()
-			if node == "bridges":
-				buttons.append_array(map.route_buttons.values())
+			var buttons: Array = [map.play_button, map.gear_button, map.final_button] \
+				+ map.item_buttons + map.markers.values()
 			for button: Button in buttons:
 				assert_true(button.is_visible_in_tree(), "%s: кнопка не видна" % node)
 				assert_true(view.encloses(button.get_global_rect()),
 					"%s на %s: %s" % [button.text, size, button.get_global_rect()])
-				assert_true(button.size.y >= 64.0, "высота кнопки")
+				assert_true(button.size.y >= 72.0, "высота кнопки")
+			for key: String in map.markers:
+				var marker: Button = map.markers[key]
+				assert_near(marker.position.distance_to(map.backdrop.node_point(key) - marker.CENTRE),
+					0.0, 0.5, "%s на точке при %s" % [key, size])
+				assert_false(marker.get_global_rect().grow(8.0).intersects(map.card.get_global_rect()),
+					"%s под плашкой на %s" % [key, size])
 	root.size = old_size
 	_drop(app)
 	_finish()

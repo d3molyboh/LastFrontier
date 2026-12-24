@@ -17,7 +17,7 @@ const FieldView = preload("res://game/field_view.gd")
 const UnitsView = preload("res://game/units_view.gd")
 const Hud = preload("res://game/hud.gd")
 const BattleInput = preload("res://game/battle_input.gd")
-const TowerPanel = preload("res://game/tower_panel.gd")
+const FieldMenu = preload("res://game/field_menu.gd")
 const HeroBar = preload("res://game/hero_bar.gd")
 const PauseMenu = preload("res://game/pause_menu.gd")
 const ResultsPanel = preload("res://game/results_panel.gd")
@@ -37,13 +37,16 @@ var units_view: UnitsView
 var ui: CanvasLayer
 var hud: Hud
 var battle_input: BattleInput
-var tower_panel: TowerPanel
+var field_menu: FieldMenu
 var hero_bar: HeroBar
 var pause_menu: PauseMenu
 var results_panel: ResultsPanel
-# Только для показа: {} или {cell, ok, range}; -1 — башня не выбрана.
-# selected_hero_id — кому идут приказы движения.
-var ui_state: Dictionary = {"build_preview": {}, "selected_tower_id": -1, "selected_hero_id": 0}
+# Состояние управления (пишет battle_input, остальные показывают):
+# build_preview — {} или {cell, type, ok, range}; menu_cell — клетка меню стройки или null;
+# selected_tower_id — башня с карточкой или -1; selected_hero_id — активный герой;
+# armed — активный герой ждёт точку; drag — {} или план перетаскивания.
+var ui_state: Dictionary = {"build_preview": {}, "menu_cell": null, "selected_tower_id": -1,
+	"selected_hero_id": 0, "armed": false, "drag": {}}
 
 # Скорость боя (кнопка ×1/×2, отладочный прогон) и остановка цикла для прогона.
 # restart() скорость не сбрасывает.
@@ -98,13 +101,13 @@ func _assemble() -> void:
 	ui = CanvasLayer.new()
 	add_child(ui)
 	hud = Hud.new()
-	tower_panel = TowerPanel.new()
 	hero_bar = HeroBar.new()
+	field_menu = FieldMenu.new()
 	pause_menu = PauseMenu.new()
 	results_panel = ResultsPanel.new()
-	for panel: Control in [hud, tower_panel, hero_bar, pause_menu, results_panel]:
+	for panel: Control in [hud, hero_bar, field_menu, pause_menu, results_panel]:
 		ui.add_child(panel)
-	for part: Node in [field_view, units_view, hud, battle_input, tower_panel, hero_bar,
+	for part: Node in [field_view, units_view, hud, hero_bar, battle_input, field_menu,
 			pause_menu, results_panel]:
 		part.call("setup", self)
 	results_panel.replay_requested.connect(restart)
@@ -117,8 +120,11 @@ func restart() -> void:
 	_accumulator = 0.0
 	_committed = false
 	ui_state["build_preview"] = {}
+	ui_state["menu_cell"] = null
 	ui_state["selected_tower_id"] = -1
 	ui_state["selected_hero_id"] = 0
+	ui_state["armed"] = false
+	ui_state["drag"] = {}
 	_relayout()
 	battle_restarted.emit()
 
@@ -131,9 +137,9 @@ func alpha() -> float:
 func _relayout() -> void:
 	var margins: Dictionary = UiTheme.safe_margins(get_viewport())
 	var view: Vector2 = get_viewport_rect().size
-	var top: float = margins["top"] + UiTheme.TOP_BAR + 4.0
-	var bottom: float = view.y - maxf(UiTheme.BOTTOM_BAR, margins["bottom"] + 80.0)
-	iso.layout(Rect2(margins["left"], top, view.x - margins["left"] - margins["right"], bottom - top),
+	# Поле занимает почти весь экран: панели лежат в пустых углах ромба.
+	iso.layout(Rect2(margins["left"], margins["top"],
+		view.x - margins["left"] - margins["right"], view.y - margins["top"] - margins["bottom"]),
 		sim.map.width, sim.map.height)
 	hud.relayout(margins)
 	field_view.queue_redraw()

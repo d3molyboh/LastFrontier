@@ -5,7 +5,7 @@
 ## Данные · `data/balance.json`
 
 - `missions[id]`: `gates`, `bridges_north`, `bridges_south`, `siege`. Поля: `node`, `name`, `start_gold`, `gate_hp`, `prep_time`, `towers` (доступные типы), `max_level`, `abilities`, `goal` (`null`, `{"type": "gate_hp", "min", "text"}` или `{"type": "no_tower_lost", "text"}`), `map`, `waves`.
-- `map`: `roads` — массив дорог (линий), каждая заканчивается в `gate`; `lane_names`; `walls`; `water` (нельзя строить и ходить, мост — клетка дороги поверх реки); `shortcut`; `yard` `[x, y, w, h]` только для показа; `hero_start`; `width`, `height`.
+- `map`: `roads` — массив дорог (линий), каждая заканчивается в `gate`; `lane_names`; `walls`; `water` (нельзя строить и ходить, мост — клетка дороги поверх реки); `shortcut`; `yard` `[x, y, w, h]` только для показа; `hero_starts` (по порядку героев); `width`, `height`.
 - Волна: прежний вид `{pattern, repeats, interval, group_interval}` (линия 0, начало 0) или `{"groups": [{lane, at, pattern, repeats, interval, group_interval}]}`.
 - `towers[type]`: `levels` (I–IV, индекс 0–3), `branches` (два варианта V уровня), плюс особенности семейства. `enemies`, `abilities`, `items`, `chapter`.
 

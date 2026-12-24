@@ -1,15 +1,32 @@
-# Касания и мышь: приказы, выбор героя и башни, режим постройки, Esc и «Назад».
+# Касания и мышь: приказы героям (перетаскивание, «герой, затем точка», тап по дороге),
+# меню стройки и башни на поле, Esc и «Назад».
 # Касание обрабатывается как ScreenTouch, эмулированная из него мышь пропускается:
 # так действие срабатывает ровно один раз. Кнопки интерфейса получают эту мышь сами.
+# Начало нажатия приходит в _unhandled_input (кнопки и панели его забирают раньше),
+# а движение и отпускание — в _input, чтобы перетаскивание проходило поверх интерфейса.
 extends Node
 
+const BattleMap = preload("res://sim/battle_map.gd")
+const EnemyAi = preload("res://sim/enemy_ai.gd")
 const UiTheme = preload("res://game/ui_theme.gd")
+const UnitsView = preload("res://game/units_view.gd")
+const HeroBar = preload("res://game/hero_bar.gd")
 
 # Сдвиг, после которого нажатие считается перетаскиванием.
-const DRAG_LIMIT: float = 24.0
+const DRAG_LIMIT: float = 14.0
+# Запас вокруг фигуры героя и его высота над ногами (пиксели при zoom 1).
+const HERO_REACH: float = 48.0
+const CHEST_LIFT: float = 26.0
+# Ближе этого к груди героя палец «вернулся на героя»; соседние клетки остаются дальше.
+const CANCEL_REACH: float = 22.0
+const ENEMY_REACH: float = 36.0
 # Наименьшая сторона цели нажатия по башне.
-const TOWER_TARGET: float = 48.0
+const TOWER_TARGET: float = 72.0
 const MARKER_TIME: float = 0.9
+const TEXT_SIZE: int = 22
+# Метка перетаскивания над пальцем.
+const PIN_LIFT: float = 82.0
+const INTERCEPT_STEP: float = 0.25
 const REASONS: Dictionary = {
 	"road": "здесь дорога", "wall": "стена", "gate": "ворота", "shortcut": "короткий проход",
 	"occupied": "клетка занята", "out_of_bounds": "вне поля", "hero_dead": "Страж пал",
@@ -21,36 +38,32 @@ const REASONS: Dictionary = {
 }
 
 var main: Node
-var build_mode: bool = false
-# Какую башню ставим.
-var build_type: String = "crossbow"
-# Предпросмотр поставлен касанием: для постройки нужно подтверждение.
-var preview_from_touch: bool = false
-# Только для показа: {} или {pos, ok, text, left}.
+# Только для показа: {} или {pos, at, ok, text, left}. pos — клетка на экране, at — палец.
 var marker: Dictionary = {}
 
 var _press: String = ""  # "", "touch" или "mouse"
 var _press_pos := Vector2.ZERO
 var _dragged: bool = false
-var _cells_layer: Node2D
+# Герой под пальцем в момент нажатия (-1 — нажато не на героя).
+var _grab: int = -1
+var _finger := Vector2.ZERO
 var _marker_layer: Node2D
 
 
 func setup(p_main: Node) -> void:
 	main = p_main
-	# Допустимые клетки — под фигурами, маркер приказа — над ними.
-	_cells_layer = Node2D.new()
-	_cells_layer.draw.connect(_draw_cells)
-	main.add_child(_cells_layer)
-	main.move_child(_cells_layer, main.units_view.get_index())
 	_marker_layer = Node2D.new()
-	_marker_layer.draw.connect(_draw_marker)
+	_marker_layer.draw.connect(_draw_overlay)
 	add_child(_marker_layer)
 	main.battle_restarted.connect(reset)
 	main.sim_event.connect(func(event: Dictionary) -> void:
 		if event["type"] == "finished":
 			reset()
 		elif event["type"] == "hero_died":
+			if event["hero_id"] == main.ui_state["selected_hero_id"]:
+				main.ui_state["armed"] = false
+			if event["hero_id"] == _grab:
+				drop_press()
 			_reselect()
 		elif event["type"] == "tower_destroyed" \
 				and event["tower_id"] == main.ui_state["selected_tower_id"]:
@@ -61,18 +74,33 @@ func reset() -> void:
 	cancel_build()
 	close_card()
 	drop_press()
+	main.ui_state["armed"] = false
 	marker = {}
 
 
 func drop_press() -> void:
 	_press = ""
 	_dragged = false
+	_grab = -1
+	if main != null:
+		main.ui_state["drag"] = {}
 
 
-# Выбор героя портретом или тапом; павшего выбрать нельзя.
+# Выбор активного героя; павшего выбрать нельзя.
 func select_hero(id: int) -> void:
 	if main.sim.heroes[id].alive:
 		main.ui_state["selected_hero_id"] = id
+
+
+# Тап по герою или портрету: выбрать и ждать точку; повторный тап — передумать.
+func arm_hero(id: int) -> void:
+	if not main.sim.heroes[id].alive:
+		return
+	var again: bool = main.ui_state["armed"] and main.ui_state["selected_hero_id"] == id
+	cancel_build()
+	close_card()
+	select_hero(id)
+	main.ui_state["armed"] = not again
 
 
 # После гибели выбранного приказы получает первый живой.
@@ -85,49 +113,76 @@ func _reselect() -> void:
 			return
 
 
-# Открывает режим постройки; уже открытый — переключает тип башни.
-func enter_build_mode(type: String = "crossbow") -> void:
+# Меню стройки вокруг свободной клетки.
+func open_build(cell: Vector2i) -> void:
 	if main.sim.phase == "finished":
 		return
-	if build_mode:
-		build_type = type
-		var preview: Dictionary = main.ui_state["build_preview"]
-		if not preview.is_empty():
-			preview["range"] = _build_range()
-			_refresh_preview()
-		return
-	if main.sim.gold < build_cost(type):
-		return
-	build_type = type
 	close_card()
-	drop_press()
-	marker = {}
-	build_mode = true
+	main.ui_state["armed"] = false
+	main.ui_state["menu_cell"] = cell
+	main.ui_state["build_preview"] = {}
 
 
 func cancel_build() -> void:
-	if not build_mode:
-		return
-	build_mode = false
-	preview_from_touch = false
+	main.ui_state["menu_cell"] = null
 	main.ui_state["build_preview"] = {}
+
+
+func _build_open() -> bool:
+	return main.ui_state["menu_cell"] != null
+
+
+func open_card(tower_id: int) -> void:
+	cancel_build()
+	main.ui_state["armed"] = false
+	main.ui_state["selected_tower_id"] = tower_id
 
 
 func close_card() -> void:
 	main.ui_state["selected_tower_id"] = -1
 
 
-# Постройка на клетке предпросмотра (второй тап, кнопка «Построить», клик мышью).
-func confirm_build() -> void:
-	var preview: Dictionary = main.ui_state["build_preview"]
-	if not build_mode or preview.is_empty():
+# Кнопка башни в меню: первый тап показывает дальность, второй по той же кнопке строит.
+func choose_type(type: String) -> void:
+	if not _build_open():
 		return
-	var result: Dictionary = main.sim.build(preview["cell"], build_type)
-	if not result["ok"]:
+	var cell: Vector2i = main.ui_state["menu_cell"]
+	var preview: Dictionary = main.ui_state["build_preview"]
+	if preview.get("type", "") != type:
+		main.ui_state["build_preview"] = {"cell": cell, "type": type, "ok": false,
+			"range": main.balance["towers"][type]["levels"][0]["range"]}
 		_refresh_preview()
 		return
+	var result: Dictionary = main.sim.build(cell, type)
+	if not result["ok"]:
+		var at: Vector2 = main.iso.to_screen(Vector2(cell))
+		var text: String = reason_text(result)
+		_refuse(at, at, text.left(1).to_upper() + text.substr(1))
+		return
 	cancel_build()
-	main.ui_state["selected_tower_id"] = result["tower_id"]
+	main.hud.built()
+
+
+# Кнопка «сюда» в меню стройки.
+func move_here() -> void:
+	if not _build_open():
+		return
+	var at: Vector2 = main.iso.to_screen(Vector2(main.ui_state["menu_cell"] as Vector2i))
+	var cell: Vector2i = main.ui_state["menu_cell"]
+	cancel_build()
+	var id: int = main.ui_state["selected_hero_id"]
+	_finish_move(main.sim.move_hero(cell, id), id, cell, at)
+
+
+# Золото меняется во время боя: «можно/нельзя» пересчитывается.
+func _refresh_preview() -> void:
+	var preview: Dictionary = main.ui_state["build_preview"]
+	if not preview.is_empty():
+		preview["ok"] = main.sim.can_build(preview["cell"], preview["type"])["ok"]
+
+
+func build_cost(type: String) -> int:
+	return int(main.balance["towers"][type]["levels"][0]["cost"])
 
 
 # Текст причины отказа команды sim/; hero_id — чья команда.
@@ -145,10 +200,14 @@ func back() -> void:
 		return
 	if main.pause_menu.visible:
 		main.pause_menu.back()
-	elif build_mode:
+	elif not (main.ui_state["drag"] as Dictionary).is_empty():
+		drop_press()
+	elif _build_open():
 		cancel_build()
 	elif main.ui_state["selected_tower_id"] != -1:
 		close_card()
+	elif main.ui_state["armed"]:
+		main.ui_state["armed"] = false
 	else:
 		main.pause_menu.open()
 
@@ -156,6 +215,44 @@ func back() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and main != null:
 		back()
+
+
+func _blocked() -> bool:
+	return main.sim.paused or main.sim.phase == "finished"
+
+
+# Движение и отпускание начатого нажатия — раньше интерфейса.
+func _input(event: InputEvent) -> void:
+	if main == null or main.sim == null or _press == "":
+		return
+	if _blocked():
+		drop_press()
+		return
+	var dragging: bool = not (main.ui_state["drag"] as Dictionary).is_empty()
+	if event is InputEventScreenDrag:
+		if event.index == 0 and _press == "touch":
+			_on_drag(event.position)
+			_consume(dragging)
+	elif event is InputEventScreenTouch:
+		if event.index != 0 or _press != "touch":
+			return
+		if event.canceled:
+			drop_press()
+		elif not event.pressed:
+			_consume(dragging)
+			_release(event.position)
+	elif event is InputEventMouse and event.device != InputEvent.DEVICE_ID_EMULATION \
+			and _press == "mouse":
+		if event is InputEventMouseMotion:
+			_on_drag(event.position)
+		elif event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+			_consume(dragging)
+			_release(event.position)
+
+
+func _consume(dragging: bool) -> void:
+	if dragging:
+		get_viewport().set_input_as_handled()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -166,51 +263,21 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			back()
 		return
-	if main.sim.paused or main.sim.phase == "finished":
+	if _blocked():
 		drop_press()
 		return
 	if event is InputEventScreenTouch:
-		_on_touch(event)
-	elif event is InputEventScreenDrag:
-		if event.index == 0 and _press == "touch":
-			_on_drag(_canvas_pos(event), true)
-	elif event is InputEventMouse and event.device != InputEvent.DEVICE_ID_EMULATION:
-		_on_mouse(event)
-
-
-func _on_touch(event: InputEventScreenTouch) -> void:
-	# Второй и следующие пальцы не участвуют.
-	if event.index != 0:
-		return
-	if event.canceled:
-		drop_press()
-	elif event.pressed:
-		_start_press("touch", _canvas_pos(event))
-	elif _press == "touch":
-		_release(_canvas_pos(event), true)
-
-
-func _on_mouse(event: InputEventMouse) -> void:
-	if event is InputEventMouseMotion:
-		if _press == "mouse":
-			_on_drag(_canvas_pos(event), false)
-		if build_mode and _press != "touch":
-			_set_preview(_canvas_pos(event), false)
-		return
-	var button := event as InputEventMouseButton
-	if button.button_index == MOUSE_BUTTON_RIGHT and button.pressed:
-		cancel_build()
-	elif button.button_index != MOUSE_BUTTON_LEFT:
-		return
-	elif button.pressed:
-		_start_press("mouse", _canvas_pos(button))
-	elif _press == "mouse":
-		_release(_canvas_pos(button), false)
-
-
-# Событие в _unhandled_input приходит в координатах вьюпорта; поле рисуется в них же.
-func _canvas_pos(event: InputEvent) -> Vector2:
-	return event.position
+		# Второй и следующие пальцы не участвуют.
+		if event.index == 0 and event.pressed and not event.canceled:
+			_start_press("touch", event.position)
+	elif event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION \
+			and event.pressed:
+		if event.button_index == MOUSE_BUTTON_RIGHT:
+			cancel_build()
+			close_card()
+			main.ui_state["armed"] = false
+		elif event.button_index == MOUSE_BUTTON_LEFT:
+			_start_press("mouse", event.position)
 
 
 func _start_press(source: String, pos: Vector2) -> void:
@@ -218,83 +285,203 @@ func _start_press(source: String, pos: Vector2) -> void:
 		return
 	_press = source
 	_press_pos = pos
+	_finger = pos
 	_dragged = false
+	_grab = main.hero_bar.portrait_at(pos)
+	if _grab == -1:
+		_grab = hero_at(pos)
+	elif not main.sim.heroes[_grab].alive:
+		_press = ""
+		_grab = -1
 
 
-func _on_drag(pos: Vector2, touch: bool) -> void:
+func _on_drag(pos: Vector2) -> void:
+	_finger = pos
 	if pos.distance_to(_press_pos) > DRAG_LIMIT:
 		_dragged = true
-	if _dragged and build_mode:
-		_set_preview(pos, touch)
+	if _dragged and _grab != -1:
+		if (main.ui_state["drag"] as Dictionary).is_empty():
+			cancel_build()
+			close_card()
+			main.ui_state["armed"] = false
+			select_hero(_grab)
+		main.ui_state["drag"] = _plan(pos, _grab)
 
 
-func _release(pos: Vector2, touch: bool) -> void:
-	var dragged: bool = _dragged or pos.distance_to(_press_pos) > DRAG_LIMIT
+func _release(pos: Vector2) -> void:
+	if pos.distance_to(_press_pos) > DRAG_LIMIT and not _dragged:
+		_on_drag(pos)
+	var dragged: bool = _dragged
+	var grab: int = _grab
 	drop_press()
-	if build_mode:
-		_release_build(pos, touch, dragged)
-	elif not dragged:
+	if not dragged:
 		_tap(pos)
-
-
-func _release_build(pos: Vector2, touch: bool, dragged: bool) -> void:
-	var cell: Vector2i = main.iso.cell_at(pos)
-	var preview: Dictionary = main.ui_state["build_preview"]
-	var repeated: bool = preview_from_touch and not preview.is_empty() and preview["cell"] == cell
-	_set_preview(pos, touch)
-	if not dragged and (not touch or repeated):
-		confirm_build()
+	elif grab != -1:
+		var plan: Dictionary = _plan(pos, grab)
+		if plan["kind"] != "cancel":
+			_order(pos, grab)
 
 
 func _tap(pos: Vector2) -> void:
+	var portrait: int = main.hero_bar.portrait_at(pos)
+	if portrait != -1:
+		arm_hero(portrait)
+		return
+	var armed: bool = main.ui_state["armed"]
+	var selected: int = main.ui_state["selected_hero_id"]
 	var hero_id: int = hero_at(pos)
+	# Выбранный и ждущий точку герой ловится без запаса: соседние клетки доступны.
+	if armed and hero_id == selected and pos.distance_to(chest(main.sim.heroes[hero_id])) \
+			> CANCEL_REACH:
+		hero_id = -1
 	if hero_id != -1:
-		marker = {}
-		close_card()
-		select_hero(hero_id)
+		arm_hero(hero_id)
+		return
+	if armed:
+		if _order(pos, selected) or not main.sim.map.in_bounds(main.iso.cell_at(pos)):
+			main.ui_state["armed"] = false
 		return
 	var tower_id: int = tower_at(pos)
 	if tower_id != -1:
-		marker = {}
-		main.ui_state["selected_tower_id"] = tower_id
+		open_card(tower_id)
 		return
+	var menu_was_open: bool = _build_open() or main.ui_state["selected_tower_id"] != -1
+	cancel_build()
 	close_card()
+	if not menu_was_open and enemy_at(pos) != null:
+		_order(pos, selected)
+		return
 	var cell: Vector2i = main.iso.cell_at(pos)
-	var selected: int = main.ui_state["selected_hero_id"]
-	var result: Dictionary = main.sim.move_hero(cell, selected)
+	if main.sim.map.cell_class(cell) == "free":
+		open_build(cell)
+	elif not menu_was_open:
+		# Тап мимо открытого меню только закрывает его.
+		_order(pos, selected)
+
+
+# Что произойдёт, если отпустить героя в точке pos.
+func _plan(pos: Vector2, hero_id: int) -> Dictionary:
+	var hero: RefCounted = main.sim.heroes[hero_id]
+	var plan: Dictionary = {"hero": hero_id, "pos": pos, "kind": "move", "ok": false,
+		"cell": main.iso.cell_at(pos), "path": [], "range": _reach(hero)}
+	if main.hero_bar.portrait_at(pos) != -1 or pos.distance_to(chest(hero)) <= CANCEL_REACH:
+		plan["kind"] = "cancel"
+		return plan
+	var enemy: RefCounted = enemy_at(pos)
+	var tower: RefCounted = main.sim.find_tower(tower_at(pos))
+	if enemy != null:
+		plan["kind"] = "intercept"
+		plan["cell"] = intercept_cell(hero, enemy)
+	elif tower != null:
+		plan["cell"] = tower.cell
+		if hero_id == 0:
+			plan["kind"] = "link"
+	plan["path"] = main.sim.map.hero_path(hero.pos, plan["cell"])
+	plan["ok"] = not (plan["path"] as Array).is_empty()
+	return plan
+
+
+# Радиус, который показывается под целью: стрельбы, ремонта или удержания.
+func _reach(hero: RefCounted) -> float:
+	var data: Dictionary = main.balance["heroes"][hero.type]
+	if data.has("shot"):
+		return data["shot"]["range"]
+	if data.has("repair"):
+		return data["repair"]["radius"]
+	return hero.stats["melee_radius"]
+
+
+# Приказ по точке экрана: враг — перехват, башня — связь стража, иначе клетка.
+func _order(pos: Vector2, hero_id: int) -> bool:
+	var sim: RefCounted = main.sim
+	var cell: Vector2i = main.iso.cell_at(pos)
+	var enemy: RefCounted = enemy_at(pos)
+	var tower: RefCounted = sim.find_tower(tower_at(pos))
+	if enemy != null:
+		cell = intercept_cell(sim.heroes[hero_id], enemy)
+	elif tower != null:
+		cell = tower.cell
+		if hero_id == 0:
+			var linked: Dictionary = sim.link(tower.id)
+			# Уже связана: страж и так там или идёт туда.
+			if linked["reason"] == "already_linked":
+				linked = {"ok": true, "reason": ""}
+			var path: Array = sim.hero.path
+			if linked["ok"]:
+				cell = Vector2i(((path.back() if not path.is_empty() else sim.hero.pos) as Vector2) \
+					.round())
+			return _finish_move(linked, 0, cell, pos)
+	return _finish_move(sim.move_hero(cell, hero_id), hero_id, cell, pos)
+
+
+func _finish_move(result: Dictionary, hero_id: int, cell: Vector2i, finger: Vector2) -> bool:
+	var at: Vector2 = main.iso.to_screen(Vector2(cell))
 	if result["ok"]:
-		marker = {"pos": main.iso.to_screen(Vector2(cell)), "ok": true, "text": "", "left": MARKER_TIME}
-	elif result["reason"] != "out_of_bounds":
-		var text: String = reason_text(result, selected)
-		if result["reason"] == "wall":
-			# Река для стража — тоже преграда.
-			text = "Здесь вода" if main.sim.map.cell_class(cell) == "water" else text.capitalize()
-		marker = {"pos": main.iso.to_screen(Vector2(cell)), "ok": false, "text": text,
-			"left": MARKER_TIME}
+		marker = {"pos": at, "at": finger, "ok": true, "text": "", "left": MARKER_TIME}
+		main.hero_bar.flash_order(hero_id)
+		main.hud.order_given()
+		return true
+	if result["reason"] != "out_of_bounds":
+		var text: String = reason_text(result, hero_id)
+		if result["reason"] == "wall" and main.sim.map.cell_class(cell) == "water":
+			# Река для героя — тоже преграда.
+			text = "Здесь вода"
+		_refuse(at, finger, text.left(1).to_upper() + text.substr(1))
+	return false
 
 
-# id невыбранного живого героя, в чью фигуру попали, или -1. Тап по выбранному — обычный
-# тап по клетке, поэтому с одним стражем всё по-прежнему.
+func _refuse(cell_pos: Vector2, finger: Vector2, text: String) -> void:
+	marker = {"pos": cell_pos, "at": finger, "ok": false, "text": text, "left": MARKER_TIME * 1.6}
+
+
+# Клетка на дороге врага, куда герой успеет раньше него; нет такой — клетка врага.
+func intercept_cell(hero: RefCounted, enemy: RefCounted) -> Vector2i:
+	var sim: RefCounted = main.sim
+	var map: RefCounted = sim.map
+	var here := Vector2i(enemy.pos.round())
+	if enemy.mode != "road" or enemy.held:
+		return here
+	var speed: float = EnemyAi.speed(sim, enemy)
+	var dist: float = enemy.dist
+	while dist <= map.lane_length(enemy.lane) + 0.001:
+		var cell := Vector2i(map.pos_at(dist, enemy.lane).round())
+		var path: Array[Vector2] = map.hero_path(hero.pos, cell)
+		if not path.is_empty() and BattleMap.path_length(hero.pos, path) / hero.stats["speed"] \
+				<= (dist - enemy.dist) / speed:
+			return cell
+		dist += INTERCEPT_STEP
+	return here
+
+
+# Точка на груди нарисованной фигуры героя.
+func chest(hero: RefCounted) -> Vector2:
+	return main.iso.to_screen(main.units_view.hero_anchor(hero), CHEST_LIFT)
+
+
+# Ближайший к пальцу живой герой в пределах запаса или -1.
 func hero_at(pos: Vector2) -> int:
 	var best: int = -1
-	var best_depth: float = -INF
+	var best_gap: float = HERO_REACH
 	for hero: RefCounted in main.sim.heroes:
-		if not hero.alive or hero.id == main.ui_state["selected_hero_id"]:
+		if not hero.alive:
 			continue
-		var anchor: Vector2 = main.units_view.hero_anchor(hero)
-		if hero_rect(anchor).has_point(pos) and anchor.x + anchor.y > best_depth:
+		var gap: float = pos.distance_to(chest(hero))
+		if gap <= best_gap:
 			best = hero.id
-			best_depth = anchor.x + anchor.y
+			best_gap = gap
 	return best
 
 
-# Прямоугольник вокруг фигуры героя на экране. Верх ниже центра клетки позади,
-# чтобы тап по башне за спиной героя оставался тапом по башне.
-func hero_rect(anchor: Vector2) -> Rect2:
-	var zoom: float = main.iso.zoom
-	var feet: Vector2 = main.iso.to_screen(anchor)
-	var half: float = maxf(22.0, 20.0 * zoom)
-	return Rect2(feet + Vector2(-half, -44.0 * zoom), Vector2(half * 2.0, 54.0 * zoom))
+func enemy_at(pos: Vector2) -> RefCounted:
+	var best: RefCounted = null
+	var best_gap: float = ENEMY_REACH
+	for enemy: RefCounted in main.sim.enemies:
+		var gap: float = pos.distance_to(
+			main.iso.to_screen(main.units_view.enemy_anchor(enemy), 20.0))
+		if gap <= best_gap:
+			best = enemy
+			best_gap = gap
+	return best
 
 
 # id башни под точкой экрана или -1: сначала клетка, затем видимая фигура.
@@ -316,57 +503,67 @@ func tower_at(pos: Vector2) -> int:
 func tower_rect(cell: Vector2i) -> Rect2:
 	var zoom: float = main.iso.zoom
 	var size := Vector2(maxf(TOWER_TARGET, 56.0 * zoom), maxf(TOWER_TARGET, 64.0 * zoom))
-	return Rect2(main.iso.to_screen(Vector2(cell), 20.0) - size * 0.5, size)
-
-
-func _set_preview(pos: Vector2, touch: bool) -> void:
-	preview_from_touch = touch
-	main.ui_state["build_preview"] = {"cell": main.iso.cell_at(pos), "ok": false,
-		"range": _build_range()}
-	_refresh_preview()
-
-
-# Золото меняется во время боя: «можно/нельзя» пересчитывается.
-func _refresh_preview() -> void:
-	var preview: Dictionary = main.ui_state["build_preview"]
-	if not preview.is_empty():
-		preview["ok"] = main.sim.can_build(preview["cell"], build_type)["ok"]
-
-
-func build_cost(type: String) -> int:
-	return int(main.balance["towers"][type]["levels"][0]["cost"])
-
-
-func _build_range() -> float:
-	return main.balance["towers"][build_type]["levels"][0]["range"]
+	return Rect2(main.iso.to_screen(Vector2(cell), 24.0) - size * 0.5, size)
 
 
 func _process(delta: float) -> void:
 	if main == null or main.sim == null:
 		return
-	if build_mode:
-		_refresh_preview()
+	_refresh_preview()
+	# Враги и герои движутся: путь под пальцем пересчитывается.
+	if not (main.ui_state["drag"] as Dictionary).is_empty():
+		if _blocked():
+			drop_press()
+		else:
+			main.ui_state["drag"] = _plan(_finger, _grab)
 	if not marker.is_empty() and not main.sim.paused:
 		marker["left"] -= delta
 		if marker["left"] <= 0.0:
 			marker = {}
-	_cells_layer.queue_redraw()
 	_marker_layer.queue_redraw()
 
 
-func _draw_cells() -> void:
-	if not build_mode:
+func _draw_overlay() -> void:
+	if main == null or main.sim == null:
 		return
-	var map: RefCounted = main.sim.map
-	for y in range(map.height):
-		for x in range(map.width):
-			var reason: String = main.sim.can_build(Vector2i(x, y), build_type)["reason"]
-			if reason != "" and reason != "no_gold":
-				continue
-			var outline: PackedVector2Array = main.iso.diamond(Vector2(x, y), 0.34)
-			_cells_layer.draw_colored_polygon(outline, Color(0.75, 0.95, 0.65, 0.10))
-			outline.append(outline[0])
-			_cells_layer.draw_polyline(outline, Color(0.8, 0.95, 0.7, 0.45), 1.5, true)
+	_draw_drag()
+	_draw_marker()
+
+
+func _draw_drag() -> void:
+	var drag: Dictionary = main.ui_state["drag"]
+	if drag.is_empty():
+		return
+	var iso: RefCounted = main.iso
+	var hero: RefCounted = main.sim.heroes[drag["hero"]]
+	var color: Color = UnitsView.hero_color(hero.type)
+	var caption: String = {"move": "Идти", "intercept": "Перехват", "link": "Связать",
+		"cancel": "Отмена"}[drag["kind"]]
+	if drag["kind"] != "cancel":
+		if drag["ok"]:
+			var points := PackedVector2Array([iso.to_screen(main.units_view.hero_anchor(hero))])
+			for point: Vector2 in drag["path"]:
+				points.append(iso.to_screen(point))
+			for i in range(1, points.size()):
+				_marker_layer.draw_line(points[i - 1], points[i], Color(0.05, 0.04, 0.02, 0.75), 9.0,
+					true)
+			for i in range(1, points.size()):
+				_marker_layer.draw_dashed_line(points[i - 1], points[i], color, 5.0, 14.0)
+			UnitsView.draw_flag(_marker_layer, iso.to_screen(Vector2(drag["cell"] as Vector2i)), color)
+		else:
+			caption = "Не пройти"
+			_cross(iso.to_screen(Vector2(drag["cell"] as Vector2i)), 1.0)
+	var finger: Vector2 = drag["pos"]
+	var view: Vector2 = _marker_layer.get_viewport_rect().size
+	var at: Vector2 = finger + Vector2(0.0, -PIN_LIFT)
+	if at.y < 40.0:
+		at = finger + Vector2(PIN_LIFT, 0.0)
+	at = at.clamp(Vector2(40, 36), view - Vector2(40, 60))
+	_marker_layer.draw_line(at, at.lerp(finger, 0.6), color, 3.0, true)
+	_marker_layer.draw_circle(at, 32.0, Color("17181d"), true, -1.0, true)
+	HeroBar.portrait(_marker_layer, hero.type, Rect2(at - Vector2(28, 28), Vector2(56, 56)))
+	_marker_layer.draw_arc(at, 31.0, 0.0, TAU, 40, color, 4.0, true)
+	_caption(at + Vector2(0.0, 54.0), caption, UiTheme.TEXT)
 
 
 func _draw_marker() -> void:
@@ -374,21 +571,34 @@ func _draw_marker() -> void:
 		return
 	var at: Vector2 = marker["pos"]
 	var alpha: float = clampf(marker["left"] / (MARKER_TIME * 0.5), 0.0, 1.0)
-	var dark := Color(0.04, 0.04, 0.06, 0.9 * alpha)
 	if marker["ok"]:
-		var ring: PackedVector2Array = main.iso.ring(main.iso.to_cell(at), 0.3, 24)
-		_marker_layer.draw_polyline(ring, dark, 6.0, true)
-		_marker_layer.draw_polyline(ring, Color(0.85, 0.96, 1.0, alpha), 2.5, true)
-		_marker_layer.draw_circle(at, 4.0, Color(0.85, 0.96, 1.0, alpha))
+		# Расходящееся кольцо: приказ принят. Флажок до прибытия рисует units_view.
+		var grow: float = 1.0 - clampf(marker["left"] / MARKER_TIME, 0.0, 1.0)
+		var ring: PackedVector2Array = main.iso.ring(main.iso.to_cell(at), 0.25 + grow * 0.5, 24)
+		_marker_layer.draw_polyline(ring, Color(0.05, 0.04, 0.03, 0.8 * alpha), 6.0, true)
+		_marker_layer.draw_polyline(ring, Color(1.0, 0.95, 0.8, alpha), 3.0, true)
 		return
-	for dir: Vector2 in [Vector2(10, 10), Vector2(10, -10)]:
-		_marker_layer.draw_line(at - dir, at + dir, dark, 8.0, true)
-		_marker_layer.draw_line(at - dir, at + dir, Color(UiTheme.DANGER, alpha), 4.0, true)
-	var font: Font = ThemeDB.fallback_font
-	var width: float = font.get_string_size(marker["text"], HORIZONTAL_ALIGNMENT_LEFT, -1,
-		UiTheme.FONT_SMALL).x
-	var text_at: Vector2 = at + Vector2(-width * 0.5, -20.0)
-	_marker_layer.draw_string_outline(font, text_at, marker["text"], HORIZONTAL_ALIGNMENT_LEFT, -1,
-		UiTheme.FONT_SMALL, 6, dark)
-	_marker_layer.draw_string(font, text_at, marker["text"], HORIZONTAL_ALIGNMENT_LEFT, -1,
-		UiTheme.FONT_SMALL, Color(UiTheme.TEXT, alpha))
+	_cross(at, alpha)
+	var view: Vector2 = _marker_layer.get_viewport_rect().size
+	var text_at: Vector2 = (marker["at"] as Vector2) + Vector2(0.0, -48.0)
+	_caption(text_at.clamp(Vector2(100, 34), view - Vector2(100, 16)), marker["text"],
+		Color(UiTheme.TEXT, alpha))
+
+
+func _cross(at: Vector2, alpha: float) -> void:
+	var dark := Color(0.04, 0.04, 0.06, 0.9 * alpha)
+	for dir: Vector2 in [Vector2(16, 12), Vector2(16, -12)]:
+		_marker_layer.draw_line(at - dir, at + dir, dark, 11.0, true)
+	for dir: Vector2 in [Vector2(16, 12), Vector2(16, -12)]:
+		_marker_layer.draw_line(at - dir, at + dir, Color("ff5a47", alpha), 6.0, true)
+
+
+func _caption(center: Vector2, text: String, color: Color) -> void:
+	if text == "":
+		return
+	var font: Font = UiTheme.FONT_BOLD
+	var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE).x
+	var at: Vector2 = center + Vector2(-width * 0.5, 0.0)
+	_marker_layer.draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE, 8,
+		Color(0.05, 0.04, 0.03, 0.95 * color.a))
+	_marker_layer.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, TEXT_SIZE, color)

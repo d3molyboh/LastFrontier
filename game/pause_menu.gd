@@ -37,10 +37,16 @@ func setup(p_main: Node) -> void:
 	menu = _page(pages, "Пауза")
 	resume_button = _button(menu, "Продолжить", close)
 	UiTheme.make_primary(resume_button)
+	resume_button.custom_minimum_size.y = 96.0
+	resume_button.add_theme_font_size_override("font_size", 34)
 	restart_button = _button(menu, "Начать заново", _show_page.bind(true))
-	last_button = _button(menu, "Последний итог", _show_last)
 	# Бой прерывается: исхода нет, прогресс не пишется.
 	map_button = _button(menu, "На карту", func() -> void: map_requested.emit())
+	# Второстепенное: без рамки и тусклым цветом.
+	last_button = _button(menu, "Последний итог", _show_last)
+	for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
+		last_button.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	last_button.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
 
 	confirm = _page(pages, "Начать заново?")
 	var note: Label = UiTheme.label("Попытка не засчитается")
@@ -64,8 +70,9 @@ func _page(parent: Control, title_text: String) -> VBoxContainer:
 
 
 func _button(parent: Control, text: String, action: Callable) -> Button:
-	var result: Button = UiTheme.button(text, 300)
-	result.custom_minimum_size.y = 64.0
+	var result: Button = UiTheme.button(text, 360)
+	result.custom_minimum_size.y = 72.0
+	result.add_theme_font_size_override("font_size", 24)
 	result.pressed.connect(action)
 	parent.add_child(result)
 	return result

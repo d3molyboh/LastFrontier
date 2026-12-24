@@ -22,7 +22,10 @@ func _on_restart() -> void:
 
 # Земля статична: перерисовка только при смене подсветки.
 func _process(_delta: float) -> void:
-	var state: String = str(main.ui_state)
+	var drag: Dictionary = main.ui_state["drag"]
+	var state: String = str([main.ui_state["menu_cell"], main.ui_state["build_preview"],
+		main.ui_state["selected_tower_id"], drag.get("cell"), drag.get("kind"), drag.get("hero"),
+		drag.get("ok")])
 	# Дальность выбранной башни растёт с улучшением.
 	var tower: RefCounted = main.sim.find_tower(main.ui_state["selected_tower_id"])
 	if tower != null:
@@ -87,7 +90,7 @@ func draw_lane_names(canvas: CanvasItem) -> void:
 		var start: Vector2 = map.pos_at(0.0, lane)
 		var dir: Vector2 = start.direction_to(map.pos_at(0.5, lane))
 		var width: float = font.get_string_size(map.lane_names[lane],
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+			HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x
 		_text(canvas, main.iso.to_screen(start - dir * 0.45, 56.0) - Vector2(width * 0.5, 0.0),
 			map.lane_names[lane], Color("f0a08f"))
 
@@ -98,13 +101,24 @@ func _draw_highlights(iso: RefCounted) -> void:
 		var reach: float = main.sim.tower_stats(tower)["range"]
 		_draw_range(iso, Vector2(tower.cell), reach, Color("f2e9d8"))
 		_draw_cell(iso, Vector2(tower.cell), Color("fff3d0"))
+	var menu: Variant = main.ui_state.get("menu_cell")
 	var preview: Dictionary = main.ui_state.get("build_preview", {})
-	if preview.is_empty():
-		return
-	var cell := Vector2(preview["cell"] as Vector2i)
-	var color: Color = Color("9df07f") if preview["ok"] else Color("ff6a55")
-	_draw_range(iso, cell, preview["range"], color)
-	_draw_cell(iso, cell, color)
+	if not preview.is_empty():
+		var cell := Vector2(preview["cell"] as Vector2i)
+		var color: Color = Color("9df07f") if preview["ok"] else Color("ff6a55")
+		_draw_range(iso, cell, preview["range"], color)
+		_draw_cell(iso, cell, color)
+	elif menu != null:
+		_draw_cell(iso, Vector2(menu as Vector2i), Color("fff3d0"))
+	# Цель перетаскивания: клетка и радиус героя на ней.
+	var drag: Dictionary = main.ui_state.get("drag", {})
+	if not drag.is_empty() and drag["kind"] != "cancel":
+		var target := Vector2(drag["cell"] as Vector2i)
+		var tint: Color = main.units_view.hero_color(main.sim.heroes[drag["hero"]].type) \
+			if drag["ok"] else Color("ff6a55")
+		if drag["ok"]:
+			_draw_range(iso, target, drag["range"], tint)
+		_draw_cell(iso, target, tint)
 
 
 func _draw_cell(iso: RefCounted, cell: Vector2, color: Color) -> void:
@@ -123,9 +137,9 @@ func _draw_range(iso: RefCounted, center: Vector2, radius: float, color: Color) 
 
 func _text(canvas: CanvasItem, at: Vector2, text: String, color: Color) -> void:
 	var font: Font = ThemeDB.fallback_font
-	canvas.draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, 6,
+	canvas.draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, 6,
 		Color(0.05, 0.05, 0.08, 0.9))
-	canvas.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, color)
+	canvas.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, color)
 
 
 # Высокие объекты рисуются вместе с фигурами по глубине x + y.

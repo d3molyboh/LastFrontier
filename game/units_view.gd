@@ -35,14 +35,19 @@ const HEIGHTS: Dictionary = {
 # Высота клетки-единицы на экране при zoom 1.
 const UNIT_PX: float = 56.0
 const BAR_WIDTH: Dictionary = {
-	"guardian": 44.0, "archer": 36.0, "engineer": 36.0, "knight": 40.0, "ram": 80.0,
+	"guardian": 40.0, "archer": 34.0, "engineer": 34.0, "knight": 40.0, "ram": 80.0,
 }
 # Насколько раздвигаются стоящие в одной клетке герои (в клетках).
-const HERO_SPREAD: float = 0.55
+const HERO_SPREAD: float = 0.68
 # Удержанный враг отступает от героя: назад по дороге и вбок (в клетках).
 const HELD_BACK: float = 0.55
 const HELD_SIDE: Array[float] = [-0.26, 0.52]
 const OFFSET_SPEED: float = 2.5
+const NAME_SIZE: int = 20
+# Цвет кольца, флажка и пути каждого героя.
+const HERO_COLORS: Dictionary = {
+	"guardian": Color("ffd45a"), "archer": Color("8fe06a"), "engineer": Color("ff9a4a"),
+}
 
 # Оттенок значка; действует на _poly, _disc, _limb и _oval.
 static var _tint := Color.WHITE
@@ -361,7 +366,7 @@ func _draw() -> void:
 		if tower.hp < tower.max_hp:
 			_draw_tower_bar(tower)
 	_draw_link_icon()
-	_draw_preview_mark()
+	_draw_name(anchors)
 	main.field_view.draw_lane_names(self)
 	_draw_warnings()
 
@@ -499,27 +504,72 @@ func _draw_ground_marks(bars: Array[Dictionary]) -> void:
 			_sprites.blob(self, at, _ground(0.55), Color(0.72, 0.9, 1.0, 0.75))
 
 
-# Кольцо под выбранным героем и его маршрут; с одним стражем не нужны.
+static func hero_color(type: String) -> Color:
+	return HERO_COLORS.get(type, HERO_COLORS["guardian"])
+
+
+# Флажок на клетке назначения.
+static func draw_flag(c: CanvasItem, at: Vector2, color: Color) -> void:
+	c.draw_set_transform(at, 0.0, Vector2(1.0, 0.5))
+	c.draw_arc(Vector2.ZERO, 15.0, 0.0, TAU, 32, OUTLINE, 6.0, true)
+	c.draw_arc(Vector2.ZERO, 15.0, 0.0, TAU, 32, color, 3.0, true)
+	c.draw_set_transform(Vector2.ZERO)
+	var top: Vector2 = at + Vector2(0.0, -38.0)
+	c.draw_line(at, top, OUTLINE, 6.0, true)
+	c.draw_line(at, top, Color("e9e2cc"), 2.5, true)
+	var cloth := PackedVector2Array([top, top + Vector2(24.0, 7.0), top + Vector2(0.0, 16.0)])
+	c.draw_colored_polygon(cloth, color)
+	cloth.append(cloth[0])
+	c.draw_polyline(cloth, OUTLINE, 2.0, true)
+
+
+# Пути идущих героев с флажками и кольцо под активным.
 func _draw_selection(anchors: Array[Vector2]) -> void:
 	var sim: RefCounted = main.sim
-	var id: int = main.ui_state["selected_hero_id"]
-	var hero: RefCounted = sim.heroes[id]
-	if sim.heroes.size() < 2 or not hero.alive or sim.phase == "finished":
+	if sim.phase == "finished":
 		return
 	var iso: RefCounted = main.iso
-	var dark := Color(0.08, 0.05, 0.02, 0.5)
-	var light := Color("ffdf8a")
-	if hero.moving and not hero.path.is_empty():
-		var from: Vector2 = iso.to_screen(anchors[id])
+	var selected: int = main.ui_state["selected_hero_id"]
+	for hero: RefCounted in sim.heroes:
+		if not hero.alive or not hero.moving or hero.path.is_empty():
+			continue
+		var color: Color = hero_color(hero.type)
+		var alpha: float = 0.95 if hero.id == selected else 0.6
+		var from: Vector2 = iso.to_screen(anchors[hero.id])
 		for point: Vector2 in hero.path:
 			var to: Vector2 = iso.to_screen(point)
-			draw_dashed_line(from, to, Color(light, 0.8), 2.0, 8.0)
+			draw_dashed_line(from, to, Color(OUTLINE, alpha * 0.8), 6.0, 10.0)
+			draw_dashed_line(from, to, Color(color, alpha), 3.0, 10.0)
 			from = to
-		_sprites.blob(self, from, Vector2(11.0, 6.0) * iso.zoom, light)
-	var ring: PackedVector2Array = iso.ring(anchors[id], 0.4, 32)
-	_sprites.blob(self, iso.to_screen(anchors[id]), _ground(0.55), Color(light, 0.3))
-	draw_polyline(ring, dark, 4.5, true)
-	draw_polyline(ring, light, 2.0, true)
+		draw_flag(self, from, color)
+	var active: RefCounted = sim.heroes[selected]
+	if not active.alive:
+		return
+	var light: Color = hero_color(active.type)
+	var pulse: float = 0.06 * sin(_clock * 8.0) if main.ui_state["armed"] else 0.0
+	var ring: PackedVector2Array = iso.ring(anchors[selected], 0.42 + pulse, 32)
+	_sprites.blob(self, iso.to_screen(anchors[selected]), _ground(0.6), Color(light, 0.35))
+	draw_polyline(ring, Color(0.08, 0.05, 0.02, 0.6), 6.0, true)
+	draw_polyline(ring, light, 3.0, true)
+
+
+# Имя активного героя под фигурой.
+func _draw_name(anchors: Array[Vector2]) -> void:
+	var hero: RefCounted = main.sim.heroes[main.ui_state["selected_hero_id"]]
+	if not hero.alive or main.sim.phase == "finished":
+		return
+	var text: String = main.balance["heroes"][hero.type]["name"]
+	var font: Font = UiTheme.FONT_BOLD
+	var width: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE).x
+	var at: Vector2 = main.iso.to_screen(anchors[hero.id]) \
+		+ Vector2(-width * 0.5, 24.0 * main.iso.zoom + 8.0)
+	draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE, 8, OUTLINE)
+	draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, NAME_SIZE, hero_color(hero.type))
+
+
+# Где нарисован враг (в клетках): с учётом смещения удержанных.
+func enemy_anchor(enemy: RefCounted) -> Vector2:
+	return _shown_at.get(enemy.id, enemy.pos)
 
 
 func _draw_tracers() -> void:
@@ -868,22 +918,7 @@ func _draw_link_icon() -> void:
 	draw_arc(at + Vector2(3, -2), 4.5, 0.0, TAU, 16, color, 2.2, true)
 
 
-# Галочка или крест поверх всего на клетке предпросмотра.
-func _draw_preview_mark() -> void:
-	var preview: Dictionary = main.ui_state.get("build_preview", {})
-	if preview.is_empty():
-		return
-	var at: Vector2 = main.iso.to_screen(Vector2(preview["cell"] as Vector2i), 30.0)
-	draw_circle(at, 16.0, Color(0.04, 0.04, 0.06, 0.92))
-	if preview["ok"]:
-		draw_polyline(PackedVector2Array([at + Vector2(-8, 0), at + Vector2(-2, 7),
-			at + Vector2(9, -6)]), Color("8fe07a"), 4.0, true)
-	else:
-		draw_line(at + Vector2(-7, -7), at + Vector2(7, 7), Color("ff6a55"), 4.0, true)
-		draw_line(at + Vector2(7, -7), at + Vector2(-7, 7), Color("ff6a55"), 4.0, true)
-
-
-# Где на экране стоит знак атаки линии: снаружи входа, внутри области поля.
+# Где на экране стоит знак атаки линии: снаружи входа, на экране и не под панелями.
 func warning_rect(lane: int, types: int) -> Rect2:
 	var iso: RefCounted = main.iso
 	var size := Vector2(maxf(148.0, 16.0 + types * 38.0), 82.0)
@@ -891,10 +926,30 @@ func warning_rect(lane: int, types: int) -> Rect2:
 	var center: Vector2 = iso.to_screen(start) + Vector2(128.0, 32.0) * iso.zoom
 	var view: Vector2 = get_viewport_rect().size
 	var margins: Dictionary = UiTheme.safe_margins(get_viewport())
-	var low := Vector2(margins["left"], margins["top"] + UiTheme.TOP_BAR + 8.0)
-	var high := Vector2(view.x - margins["right"],
-		view.y - maxf(UiTheme.BOTTOM_BAR, margins["bottom"] + 80.0) - 6.0)
-	return Rect2((center - size * 0.5).clamp(low, high - size), size)
+	var low := Vector2(margins["left"], margins["top"])
+	var high := Vector2(view.x - margins["right"], view.y - margins["bottom"])
+	var rect := Rect2((center - size * 0.5).clamp(low, high - size), size)
+	for panel: Control in [main.hud.wave_panel, main.hud.controls, main.hud.top_panel,
+			main.hero_bar.column]:
+		if not panel.is_visible_in_tree():
+			continue
+		var busy: Rect2 = panel.get_global_rect().grow(6.0)
+		if not rect.intersects(busy):
+			continue
+		# Отодвигается вбок или по высоте — куда ближе.
+		var side: float = busy.position.x - size.x if busy.get_center().x > view.x * 0.5 \
+			else busy.end.x
+		var level: float = busy.position.y - size.y if busy.get_center().y > view.y * 0.5 \
+			else busy.end.y
+		if absf(side - rect.position.x) <= absf(level - rect.position.y):
+			rect.position.x = side
+		else:
+			rect.position.y = level
+	# Отодвинутый знак не ложится на свою стрелку у входа.
+	var entrance: Vector2 = iso.to_screen(start)
+	if rect.grow(20.0).has_point(entrance):
+		rect.position.x = maxf(low.x, entrance.x - size.x - 34.0)
+	return rect
 
 
 func _draw_warnings() -> void:
@@ -926,7 +981,7 @@ func _draw_warnings() -> void:
 		_arrow(rect.position + Vector2(26.0, 65.0), inward, 15.0)
 		var text: String = "1-я волна" if sim.phase == "ready" else "%d с" % ceili(warning["in"])
 		draw_string(font, rect.position + Vector2(44.0, 73.0), text, HORIZONTAL_ALIGNMENT_CENTER,
-			rect.size.x - 50.0, 22 if sim.phase != "ready" else 18, Color("ffe08a"))
+			rect.size.x - 50.0, 22 if sim.phase != "ready" else 20, Color("ffe08a"))
 		# Крупная стрелка на самом входе, по ходу дороги.
 		_arrow(iso.to_screen(start) + inward * pulse * 10.0, inward, 24.0 * iso.zoom)
 
@@ -940,7 +995,7 @@ func _arrow(at: Vector2, dir: Vector2, size: float) -> void:
 	draw_polyline(points, OUTLINE, 2.0, true)
 
 
-# --- Векторные фигуры: значки интерфейса (hud, hero_bar, tower_panel) ---
+# --- Векторные фигуры: значки интерфейса (hud, hero_bar, field_menu) ---
 
 
 static func _poly(c: CanvasItem, points: Array, fill: Color) -> void:

@@ -10,8 +10,8 @@ const Progression = preload("res://sim/progression.gd")
 const BattleSim = preload("res://sim/battle_sim.gd")
 
 const PANEL_WIDTH: float = 640.0
-# Ниже этой высоты экрана показатели встают в две колонки.
-const TWO_COLUMNS_BELOW: float = 900.0
+# За сколько секунд заполняется полоска опыта.
+const XP_TIME: float = 0.9
 const FADE_TIME: float = 0.2
 # Вид шапки по исходу: победа торжественно, поражение спокойно.
 const BANNERS: Dictionary = {"victory": "banner_victory", "hero_dead": "banner_victory",
@@ -68,7 +68,6 @@ var last_header: Label
 var icon: OutcomeIcon
 var title_label: Label
 var outcome_label: Label
-var columns: GridContainer
 var gate_label: Label
 var duration_label: Label
 var kills_label: Label
@@ -88,6 +87,7 @@ var map_button: Button
 
 var _center: CenterContainer
 var _fade: Tween
+var _xp_tween: Tween
 var _showing_last: bool = false
 
 
@@ -119,7 +119,7 @@ func _build() -> void:
 	column.add_theme_constant_override("separation", 8)
 	panel.add_child(column)
 
-	last_header = _centered("Последний итог", UiTheme.FONT_SMALL, UiTheme.TEXT_DIM)
+	last_header = _centered("Последний итог", UiTheme.FONT_SIZE, UiTheme.TEXT_DIM)
 	column.add_child(last_header)
 	banner = PanelContainer.new()
 	column.add_child(banner)
@@ -131,60 +131,73 @@ func _build() -> void:
 	head.add_child(icon)
 	var names := VBoxContainer.new()
 	names.alignment = BoxContainer.ALIGNMENT_CENTER
+	names.add_theme_constant_override("separation", 0)
 	head.add_child(names)
-	title_label = UiTheme.title("", 38)
+	title_label = UiTheme.title("", 46)
 	names.add_child(title_label)
 	outcome_label = UiTheme.label()
 	names.add_child(outcome_label)
 
-	columns = GridContainer.new()
-	columns.add_theme_constant_override("h_separation", 24)
-	columns.add_theme_constant_override("v_separation", 10)
-	column.add_child(columns)
-	var battle: VBoxContainer = _half()
-	gate_label = _line(battle)
-	duration_label = _line(battle)
-	kills_label = _line(battle)
-	towers_label = _line(battle)
-	fallen_label = _line(battle)
-	goal_label = _line(battle, UiTheme.FONT_SMALL)
-	var progress: VBoxContainer = _half()
-	xp_label = _line(progress)
-	reason_label = _line(progress, UiTheme.FONT_SMALL, UiTheme.ACCENT)
-	level_label = _line(progress)
+	var gate := HBoxContainer.new()
+	gate.alignment = BoxContainer.ALIGNMENT_CENTER
+	gate.add_theme_constant_override("separation", 12)
+	column.add_child(gate)
+	var gate_icon := TextureRect.new()
+	gate_icon.texture = UiTheme.icon("res_gate")
+	gate_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	gate_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	gate_icon.custom_minimum_size = Vector2(48, 48)
+	gate.add_child(gate_icon)
+	gate_label = UiTheme.title("", 36, UiTheme.TEXT)
+	gate.add_child(gate_label)
+	goal_label = _wrapped(column, UiTheme.FONT_SIZE, UiTheme.TEXT)
+
+	level_label = _centered("", 24, UiTheme.TEXT)
+	column.add_child(level_label)
 	xp_bar = ProgressBar.new()
 	xp_bar.show_percentage = false
-	xp_bar.custom_minimum_size.y = 28
+	xp_bar.custom_minimum_size.y = 34
 	xp_bar.add_theme_stylebox_override("background",
 		UiTheme.box(Color("101015"), UiTheme.ACCENT, 1, 0.0))
 	xp_bar.add_theme_stylebox_override("fill",
 		UiTheme.box(UiTheme.HERO_BLUE, UiTheme.HERO_BLUE, 0, 0.0))
-	progress.add_child(xp_bar)
-	xp_bar_label = _centered("", UiTheme.FONT_SMALL, UiTheme.TEXT)
+	column.add_child(xp_bar)
+	xp_bar_label = _centered("", UiTheme.FONT_SIZE, UiTheme.TEXT)
 	xp_bar_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	xp_bar_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	xp_bar.add_child(xp_bar_label)
+	xp_label = _wrapped(column, UiTheme.FONT_SIZE, UiTheme.TEXT)
+	reason_label = _wrapped(column, UiTheme.FONT_SIZE, UiTheme.ACCENT)
 
 	level_up_panel = PanelContainer.new()
 	level_up_panel.add_theme_stylebox_override("panel", UiTheme.skin("banner_good", 8.0))
 	column.add_child(level_up_panel)
-	level_up_label = _centered("", UiTheme.FONT_SMALL, UiTheme.TEXT)
+	level_up_label = _centered("", UiTheme.FONT_SIZE, UiTheme.TEXT)
 	# Длинные числа переносятся, а не расширяют панель.
 	level_up_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	level_up_panel.add_child(level_up_label)
-	unsaved_label = _centered("Прогресс не сохранён", UiTheme.FONT_SIZE, UiTheme.DANGER)
+
+	# Второстепенное: мелкой строкой.
+	var details := HFlowContainer.new()
+	details.alignment = FlowContainer.ALIGNMENT_CENTER
+	details.add_theme_constant_override("h_separation", 24)
+	column.add_child(details)
+	duration_label = _detail(details)
+	kills_label = _detail(details)
+	towers_label = _detail(details)
+	fallen_label = _detail(details)
+
+	unsaved_label = _centered("Прогресс не сохранён", 24, UiTheme.DANGER)
 	column.add_child(unsaved_label)
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	buttons.add_theme_constant_override("separation", 16)
 	column.add_child(buttons)
-	action_button = UiTheme.button("Сыграть снова", 280)
+	action_button = UiTheme.button("Сыграть снова", 240)
 	action_button.pressed.connect(_on_action)
-	map_button = UiTheme.button("На карту", 280)
-	UiTheme.make_primary(map_button)
+	map_button = UiTheme.button("На карту", 240)
 	map_button.pressed.connect(func() -> void: map_requested.emit())
 	for button: Button in [action_button, map_button]:
-		button.custom_minimum_size.y = 64.0
 		buttons.add_child(button)
 
 
@@ -194,20 +207,30 @@ func _centered(text: String, font_size: int, color: Color) -> Label:
 	return result
 
 
-func _half() -> VBoxContainer:
-	var result := VBoxContainer.new()
-	result.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	result.add_theme_constant_override("separation", 6)
-	columns.add_child(result)
-	return result
-
-
-func _line(box: VBoxContainer, font_size: int = UiTheme.FONT_SIZE, color: Color = UiTheme.TEXT) -> Label:
-	var result: Label = UiTheme.label("", font_size, color)
+func _wrapped(box: VBoxContainer, font_size: int, color: Color) -> Label:
+	var result: Label = _centered("", font_size, color)
 	result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	result.custom_minimum_size.x = 280
+	result.custom_minimum_size.x = 560
 	box.add_child(result)
 	return result
+
+
+func _detail(box: Control) -> Label:
+	var result: Label = UiTheme.label("", UiTheme.FONT_SIZE, UiTheme.TEXT_DIM)
+	box.add_child(result)
+	return result
+
+
+# Главная кнопка одна: крупная, красная и справа.
+func _set_main(target: Button, primary: bool) -> void:
+	for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
+		target.remove_theme_stylebox_override(state)
+	if primary:
+		UiTheme.make_primary(target)
+		target.get_parent().move_child(target, -1)
+	target.custom_minimum_size = Vector2(320 if primary else 220, 88 if primary else 72)
+	target.add_theme_font_size_override("font_size", 30 if primary else 22)
+	target.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 
 
 func show_record(record: Dictionary) -> void:
@@ -229,6 +252,10 @@ func _present(record: Dictionary) -> void:
 	action_button.text = "Закрыть" if _showing_last else "Сыграть снова"
 	map_button.visible = not _showing_last
 	map_button.text = _map_text(record)
+	# Поражение: главное действие — сыграть ещё раз. Из паузы кнопка одна.
+	var retry: bool = _showing_last or record.get("result", "") != "victory"
+	_set_main(action_button, retry)
+	_set_main(map_button, not retry)
 	_relayout()
 	show()
 	# Меняется только прозрачность: кнопка нажимается с первого кадра.
@@ -289,7 +316,13 @@ func _fill(record: Dictionary) -> void:
 	var needed: int = Progression.xp_to_next(main.balance, after)
 	var xp: int = record.get("xp_after", 0)
 	xp_bar.max_value = needed
-	xp_bar.value = xp
+	# Полоска заполняется от прежнего значения; подпись сразу итоговая.
+	var from: int = maxi(0, xp - awarded) if after == before else 0
+	xp_bar.value = from
+	if _xp_tween != null:
+		_xp_tween.kill()
+	_xp_tween = create_tween()
+	_xp_tween.tween_property(xp_bar, "value", float(xp), XP_TIME).set_delay(FADE_TIME)
 	xp_bar_label.text = "%d / %d" % [xp, needed]
 
 	# В сохранённой записи нет "saved": она уже на диске.
@@ -326,7 +359,6 @@ func _relayout() -> void:
 	_center.offset_top = margins["top"]
 	_center.offset_right = -margins["right"]
 	_center.offset_bottom = -margins["bottom"]
-	columns.columns = 2 if get_viewport_rect().size.y < TWO_COLUMNS_BELOW else 1
 	panel.reset_size()
 
 

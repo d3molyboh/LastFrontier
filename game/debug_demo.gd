@@ -111,7 +111,7 @@ func _on_step() -> void:
 				_preview(Vector2i(7, 6))
 				_capture("02_preview_bad")
 				return
-		main.ui_state["build_preview"] = {}
+		main.battle_input.cancel_build()
 		sim.start_wave()
 	if mode != "defeat":
 		_play(sim)
@@ -169,8 +169,8 @@ func _take_moments(sim: RefCounted) -> void:
 
 
 func _preview(cell: Vector2i) -> void:
-	main.ui_state["build_preview"] = {"cell": cell, "ok": main.sim.can_build(cell)["ok"],
-		"range": main.balance["towers"]["crossbow"]["levels"][0]["range"]}
+	main.battle_input.open_build(cell)
+	main.battle_input.choose_type("crossbow")
 
 
 # Бой стоит, пока кадр не нарисован и не сохранён.
@@ -203,9 +203,9 @@ func _show() -> void:
 	# Хватает на часть башен: видно и доступные, и недоступные.
 	sim.gold = 150
 	var types: Array = sim.mission["towers"]
-	main.battle_input.enter_build_mode(types[types.size() - 1])
 	var spots: Array[Vector2i] = _spots(SHOW_TOWERS.size())
-	main.battle_input._set_preview(main.iso.to_screen(Vector2(spots[0])), true)
+	main.battle_input.open_build(spots[0])
+	main.battle_input.choose_type(types[types.size() - 1])
 	await _frame("02_build")
 	main.battle_input.cancel_build()
 

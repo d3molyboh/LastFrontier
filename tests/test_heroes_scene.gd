@@ -2,6 +2,7 @@
 extends "res://tests/test_case.gd"
 
 const Helpers = preload("res://tests/battle_helpers.gd")
+const Hud = preload("res://game/hud.gd")
 
 const WINDOW := Vector2i(1280, 720)
 
@@ -18,6 +19,8 @@ func _start(mission: String = "siege") -> void:
 	_old_size = root.size
 	root.size = WINDOW
 	_path = OS.get_temp_dir().path_join("lf_hero_%d.json" % Time.get_ticks_usec())
+	Hud.move_hint_done = false
+	Hud.build_hint_done = false
 	main = (load("res://game/main.tscn") as PackedScene).instantiate()
 	main.profile_path = _path
 	main.mission_id = mission
@@ -75,8 +78,10 @@ func test_portrait_selects_and_order_goes_to_selected() -> void:
 		assert_eq(_selected(), id)
 		assert_true(main.hero_bar.portraits[id].selected)
 	await _tap(main.hero_bar.portraits[2].get_global_rect().get_center())
+	assert_true(main.ui_state["armed"])
 	await _tap(_at(Vector2i(5, 3)))
 	assert_eq(_target(2), Vector2(5, 3))
+	assert_false(main.ui_state["armed"], "после приказа режим снят")
 	assert_eq(_target(0), main.sim.heroes[0].pos, "остальные стоят")
 	assert_eq(_target(1), main.sim.heroes[1].pos)
 	await _stop()
@@ -97,19 +102,21 @@ func test_tower_tap_and_move_still_work() -> void:
 	await _start()
 	main.sim.gold = 500
 	var id: int = main.sim.build(Vector2i(5, 3), "crossbow")["tower_id"]
-	# Герой стоит прямо перед башней: тап по клетке башни открывает башню.
-	main.sim.heroes[1].pos = Vector2(6, 4)
-	await _frames(2)
+	# Герой в стороне: тап по клетке башни открывает карточку.
 	await _tap(_at(Vector2i(5, 3)))
 	assert_eq(main.ui_state["selected_tower_id"], id)
 	assert_eq(_selected(), 0)
-	await _tap(_at(Vector2i(8, 5)))
-	assert_eq(_target(0), Vector2(8, 5))
-	# Герой в клетке башни: попадание в фигуру выбирает героя.
+	main.battle_input.close_card()
+	await _frames(2)
+	# Дорога без выбора — идёт активный герой.
+	await _tap(_at(Vector2i(7, 3)))
+	assert_eq(_target(0), Vector2(7, 3))
+	# Герой в клетке башни ловится раньше башни.
 	main.sim.heroes[1].pos = Vector2(5, 3)
 	await _frames(2)
 	await _tap(_figure(1))
 	assert_eq(_selected(), 1)
+	assert_eq(main.ui_state["selected_tower_id"], -1)
 	await _stop()
 
 
@@ -124,8 +131,9 @@ func test_selection_passes_on_death_and_resets_on_restart() -> void:
 	main.sim.resolve_damage([Helpers.hit("hero", 0, 9999.0)])
 	main._dispatch_events()
 	assert_eq(_selected(), 2)
-	await _tap(_at(Vector2i(5, 3)))
-	assert_eq(_target(2), Vector2(5, 3))
+	assert_false(main.ui_state["armed"])
+	await _tap(_at(Vector2i(7, 3)))
+	assert_eq(_target(2), Vector2(7, 3))
 	main.restart()
 	await _frames(2)
 	assert_eq(_selected(), 0)

@@ -2,6 +2,7 @@
 extends "res://tests/test_case.gd"
 
 const Helpers = preload("res://tests/battle_helpers.gd")
+const Hud = preload("res://game/hud.gd")
 
 const WINDOW := Vector2i(1280, 720)
 const MISSIONS: Array[String] = ["gates", "bridges_north", "bridges_south", "siege"]
@@ -19,6 +20,8 @@ func _start(mission: String, items: Array[String] = []) -> void:
 	_old_size = root.size
 	root.size = WINDOW
 	_path = OS.get_temp_dir().path_join("lf_ui_%d.json" % Time.get_ticks_usec())
+	Hud.move_hint_done = false
+	Hud.build_hint_done = false
 	main = (load("res://game/main.tscn") as PackedScene).instantiate()
 	main.profile_path = _path
 	main.mission_id = mission
@@ -70,8 +73,11 @@ func _free_cells(count: int) -> Array[Vector2i]:
 	for x in range(5, main.sim.map.width):
 		for y in range(2, 7):
 			var cell := Vector2i(x, y)
+			# Рядом с героями тап берёт героя, а не клетку.
 			if found.size() < count and main.sim.map.cell_class(cell) == "free" \
-					and (x + y) % 2 == 0:
+					and (x + y) % 2 == 0 \
+					and main.sim.heroes.all(func(hero: RefCounted) -> bool:
+						return _at(cell).distance_to(main.iso.to_screen(hero.pos)) > 130.0):
 				found.append(cell)
 	return found
 
@@ -79,46 +85,48 @@ func _free_cells(count: int) -> Array[Vector2i]:
 func test_build_every_type_by_button() -> void:
 	for mission: String in ["bridges_north", "bridges_south", "siege"]:
 		await _start(mission)
-		var panel: Control = main.tower_panel
+		var menu: Control = main.field_menu
 		var types: Array = main.sim.mission["towers"]
-		assert_eq(panel.build_buttons.keys(), types, "кнопки всех башен")
+		assert_eq(menu.build_buttons.keys(), types, "кнопки всех башен")
 		var cells: Array[Vector2i] = _free_cells(types.size())
 		for i in range(types.size()):
 			main.sim.gold = 500
 			var type: String = types[i]
-			await _press(panel.build_buttons[type])
-			assert_true(main.battle_input.build_mode, "режим %s" % type)
-			assert_eq(main.battle_input.build_type, type)
 			_tap(_at(cells[i]))
 			await _frames(2)
+			assert_eq(main.ui_state["menu_cell"], cells[i], "меню %s" % type)
+			assert_eq(menu.build_buttons[type].price,
+				int(main.balance["towers"][type]["levels"][0]["cost"]), "цена")
+			await _press(menu.build_buttons[type])
 			assert_eq(main.ui_state["build_preview"]["range"],
 				main.balance["towers"][type]["levels"][0]["range"], "дальность типа")
-			await _press(panel.confirm_button)
+			await _press(menu.build_buttons[type])
 			assert_eq(main.sim.towers.size(), i + 1, "%s построена" % type)
 			assert_eq(main.sim.towers[i].type, type)
-			main.battle_input.close_card()
 		await _stop()
 
 
 func test_switch_type_gold_and_water() -> void:
 	await _start("bridges_north")
-	var panel: Control = main.tower_panel
+	var menu: Control = main.field_menu
 	main.sim.gold = 100
+	_tap(_at(_free_cells(1)[0]))
 	await _frames(2)
-	assert_true(panel.build_buttons["ballista"].text.contains("не хватает 20"))
-	await _press(panel.build_buttons["ballista"])
-	assert_false(main.battle_input.build_mode, "без золота режим не открывается")
-	await _press(panel.build_buttons["crossbow"])
-	await _press(panel.mode_buttons["catapult"])
-	assert_eq(main.battle_input.build_type, "catapult", "переключение типа")
+	assert_false(menu.build_buttons["ballista"].affordable)
+	await _press(menu.build_buttons["ballista"])
+	assert_true(menu.info_stats.text.contains("Не хватает 20"), menu.info_stats.text)
+	await _press(menu.build_buttons["ballista"])
+	assert_eq(main.sim.towers.size(), 0, "без золота не строится")
+	assert_eq(main.sim.gold, 100)
+	await _press(menu.build_buttons["crossbow"])
+	await _press(menu.build_buttons["catapult"])
+	assert_eq(main.ui_state["build_preview"]["type"], "catapult", "переключение типа")
+	assert_eq(main.sim.towers.size(), 0, "другая кнопка не строит")
+	main.battle_input.cancel_build()
+	# Приказ в реку: меню нет, крест и причина.
 	_tap(_at(Vector2i(8, 3)))
 	await _frames(2)
-	assert_true(panel.mode_label.text.begins_with("На воде строить нельзя"),
-		panel.mode_label.text)
-	assert_true(panel.confirm_button.disabled)
-	await _press(panel.cancel_button)
-	# Приказ стражу в реку.
-	_tap(_at(Vector2i(8, 3)))
+	assert_eq(main.ui_state["menu_cell"], null)
 	assert_eq(main.battle_input.marker["text"], "Здесь вода")
 	await _stop()
 
@@ -127,7 +135,7 @@ func test_branch_choice_by_button() -> void:
 	for type: String in ["crossbow", "ballista", "catapult"]:
 		for branch: int in [0, 1]:
 			await _start("siege")
-			var panel: Control = main.tower_panel
+			var panel: Control = main.field_menu
 			main.sim.gold = 2000
 			var id: int = main.sim.build(_free_cells(1)[0], type)["tower_id"]
 			main.ui_state["selected_tower_id"] = id
@@ -142,7 +150,10 @@ func test_branch_choice_by_button() -> void:
 			var button: Button = panel.branch_buttons[name]
 			assert_true(button.text.contains(row["name"]) and button.text.contains(row["note"])
 				and button.text.contains(str(int(row["cost"]))), button.text)
+			assert_true(button.text.contains(" → "), "было и станет: %s" % button.text)
 			assert_eq(panel.branch_buttons.size(), 2)
+			assert_true(Rect2(Vector2.ZERO, main.get_viewport_rect().size).encloses(
+				panel.card.get_global_rect()), "карточка на экране")
 			var gold: int = main.sim.gold
 			await _press(button)
 			assert_eq(main.sim.towers[0].level, 5)
@@ -159,7 +170,7 @@ func test_link_in_new_mission() -> void:
 	main.sim.gold = 500
 	var id: int = main.sim.build(_free_cells(1)[0], "ballista")["tower_id"]
 	main.ui_state["selected_tower_id"] = id
-	await _press(main.tower_panel.link_button)
+	await _press(main.field_menu.link_button)
 	assert_eq(main.sim.link_target_id, id)
 	await _stop()
 
@@ -171,8 +182,8 @@ func test_ability_buttons() -> void:
 	assert_eq(bar.buttons.keys(), ["taunt", "shield", "smoke", "volley", "repair"])
 	for button: Button in bar.buttons.values() + bar.portraits.values():
 		var rect: Rect2 = button.get_global_rect()
-		assert_true(rect.size.x >= 64.0 and rect.size.y >= 64.0, "мелкая кнопка %s" % rect)
-		for other: Control in [main.tower_panel.build_bar, main.hud.pause_button,
+		assert_true(rect.size.x >= 72.0 and rect.size.y >= 72.0, "мелкая кнопка %s" % rect)
+		for other: Control in [main.hud.pause_button,
 				main.hud.speed_button, main.hud.wave_panel]:
 			assert_false(rect.intersects(other.get_global_rect()), "пересечение: %s" % rect)
 	var before: Array = main.sim.hero.path.duplicate()
@@ -214,8 +225,8 @@ func test_no_abilities_in_gates() -> void:
 	await _start("gates")
 	assert_true(main.hero_bar.buttons.is_empty())
 	assert_eq(main.hero_bar.portraits.size(), 1, "портрет стража")
-	assert_false(main.hud.mission_label.visible)
-	assert_eq(main.tower_panel.build_buttons.size(), 1)
+	assert_false(main.hud.goal_panel.visible, "у первой миссии нет цели")
+	assert_eq(main.field_menu.build_buttons.size(), 1)
 	await _stop()
 
 
@@ -227,14 +238,14 @@ func test_selected_tower_destroyed() -> void:
 		main.sim.upgrade(id)
 	main.ui_state["selected_tower_id"] = id
 	await _frames(2)
-	assert_true(main.tower_panel.card.visible and main.tower_panel.branch_panel.visible)
+	assert_true(main.field_menu.card.visible and main.field_menu.branch_panel.visible)
 	main.sim.link(id)
 	main.sim.resolve_damage([Helpers.hit("tower", id, 9999.0)])
 	main._dispatch_events()
 	await _frames(3)
 	assert_eq(main.ui_state["selected_tower_id"], -1)
-	assert_false(main.tower_panel.card.visible or main.tower_panel.branch_panel.visible)
-	assert_true(main.tower_panel.build_bar.visible)
+	assert_false(main.field_menu.card.visible)
+	assert_false(main.field_menu.branch_panel.is_visible_in_tree())
 	assert_true(main.hud.notice.visible)
 	assert_eq(main.hud.notice_label.text, "Башня разрушена: Арбалет")
 	await _stop()

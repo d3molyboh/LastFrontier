@@ -3,6 +3,8 @@ extends RefCounted
 var width: int
 var height: int
 var gate: Vector2i
+# Места героев по порядку выхода; hero_start — место стража.
+var hero_starts: Array[Vector2i] = []
 var hero_start: Vector2i
 # Дороги (линии); каждая заканчивается в воротах.
 var roads: Array[Array] = []
@@ -25,7 +27,9 @@ func _init(data: Dictionary) -> void:
 	width = data["width"]
 	height = data["height"]
 	gate = _cell(data["gate"])
-	hero_start = _cell(data["hero_start"])
+	for cell: Array in data["hero_starts"]:
+		hero_starts.append(_cell(cell))
+	hero_start = hero_starts[0]
 	for road: Array in data["roads"]:
 		var points: Array[Vector2i] = []
 		for point: Array in road:
