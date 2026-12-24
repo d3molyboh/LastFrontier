@@ -14,10 +14,17 @@ static func apply_xp(balance: Dictionary, level: int, xp: int, gained: int) -> D
 	return {"level": level, "xp": xp}
 
 
-static func hero_max_hp(balance: Dictionary, level: int) -> int:
-	return balance["hero"]["hp"] + balance["progression"]["hp_per_level"] * (level - 1)
+# Уровень общий: прибавки получает каждый герой.
+static func hero_max_hp(balance: Dictionary, level: int, type: String = "guardian") -> int:
+	return _hero_data(balance, type)["hp"] + balance["progression"]["hp_per_level"] * (level - 1)
 
 
 # HP в секунду вне боя.
-static func hero_regen(balance: Dictionary, level: int) -> float:
-	return balance["hero"]["regen"] + balance["progression"]["regen_per_level"] * (level - 1)
+static func hero_regen(balance: Dictionary, level: int, type: String = "guardian") -> float:
+	return _hero_data(balance, type)["regen"] \
+		+ balance["progression"]["regen_per_level"] * (level - 1)
+
+
+# Страж — balance.hero, остальные — balance.heroes[type].
+static func _hero_data(balance: Dictionary, type: String) -> Dictionary:
+	return balance["hero"] if type == "guardian" else balance["heroes"][type]

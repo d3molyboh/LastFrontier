@@ -22,11 +22,11 @@ var mission_id: String
 # Словарь миссии из баланса.
 var mission: Dictionary
 var items: Array[String] = []
-# Параметры стража с учётом предметов.
+# Параметры стража с учётом предметов (тот же словарь, что hero.stats).
 var stats: Dictionary
 # Горящие зоны катапульт.
 var zones: Array[Dictionary] = []
-# Имя способности: {"left", "cooldown"} в секундах.
+# Имя способности: {"left", "cooldown"} в секундах и "hero" — id владельца.
 var abilities: Dictionary = {}
 var towers_lost: int = 0
 var map: BattleMap
@@ -42,7 +42,9 @@ var wave_index: int = -1
 var prep_left: float = 0.0
 var mission_xp: int = 0
 var kills: int = 0
-var hero := Hero.new()
+# Герои миссии; первый — всегда страж, он же hero.
+var heroes: Array[Hero] = []
+var hero: Hero
 var enemies: Array[Enemy] = []
 var towers: Array = []
 var link_target_id: int = -1
@@ -50,6 +52,8 @@ var link_active: bool = false
 var outcome: Dictionary = {}
 # Оставшиеся появления текущей волны: {"time": float, "type": String, "lane": int}.
 var spawn_queue: Array[Dictionary] = []
+# Урон от команд (залп), ждущий очереди ближайшего шага.
+var pending: Array[Dictionary] = []
 
 var _events: Array[Dictionary] = []
 var _next_enemy_id: int = 1
@@ -71,10 +75,17 @@ func _init(p_balance: Dictionary, hero_level: int, p_attempt_id: String,
 	gold = mission["start_gold"]
 	gate_max_hp = mission["gate_hp"]
 	gate_hp = gate_max_hp
-	hero.max_hp = Progression.hero_max_hp(balance, hero_level)
-	hero.hp = hero.max_hp
-	hero.regen = Progression.hero_regen(balance, hero_level)
-	hero.pos = Vector2(map.hero_start)
+	for type: String in mission.get("heroes", ["guardian"]):
+		var added := Hero.new()
+		added.id = heroes.size()
+		added.type = type
+		added.stats = stats if added.id == 0 else Abilities.hero_stats(balance, type)
+		added.max_hp = Progression.hero_max_hp(balance, hero_level, type)
+		added.hp = added.max_hp
+		added.regen = Progression.hero_regen(balance, hero_level, type)
+		added.pos = Vector2(map.hero_start)
+		heroes.append(added)
+	hero = heroes[0]
 
 
 # Появления волны по времени; при равенстве — в порядке групп.
@@ -138,14 +149,18 @@ func step() -> void:
 	if paused or phase == "finished":
 		return
 	_update_wave_timers()
-	_move_hero_step()
+	_move_heroes_step()
 	_update_holding()
 	tower_system.update_link(self)
 	_regen_hero()
+	Abilities.repair_step(self, DT)
 	var queue: Array[Dictionary] = []
+	queue.append_array(pending)
+	pending.clear()
 	EnemyAi.move_all(self, DT, queue)
 	_queue_melee(queue)
 	Abilities.queue_hero_shot(self, DT, queue)
+	Abilities.queue_bow_shots(self, DT, queue)
 	tower_system.queue_zones(self, DT, queue)
 	tower_system.queue_shots(self, DT, queue)
 	if phase != "ready":
@@ -192,29 +207,32 @@ func set_paused(value: bool) -> Dictionary:
 	return _ok()
 
 
-func move_hero(cell: Vector2i) -> Dictionary:
+func move_hero(cell: Vector2i, hero_id: int = 0) -> Dictionary:
 	if phase == "finished":
 		return _fail("finished")
-	if not hero.alive:
+	if not heroes[hero_id].alive:
 		return _fail("hero_dead")
 	if not map.in_bounds(cell):
 		return _fail("out_of_bounds")
 	if not map.is_walkable(cell):
 		return _fail("wall")
-	if not set_hero_path(cell):
+	if not set_hero_path(cell, hero_id):
 		return _fail("unreachable")
-	tower_system.on_hero_order(self, cell)
+	# Связь — только у стража.
+	if hero_id == 0:
+		tower_system.on_hero_order(self, cell)
 	return _ok()
 
 
 # Движение без сброса связи: нужно и самой связи.
-func set_hero_path(cell: Vector2i) -> bool:
-	var path: Array[Vector2] = map.hero_path(hero.pos, cell)
+func set_hero_path(cell: Vector2i, hero_id: int = 0) -> bool:
+	var mover: Hero = heroes[hero_id]
+	var path: Array[Vector2] = map.hero_path(mover.pos, cell)
 	if path.is_empty():
 		return false
-	hero.path = path
-	hero.moving = true
-	release_all()
+	mover.path = path
+	mover.moving = true
+	release_all(hero_id)
 	return true
 
 
@@ -314,81 +332,95 @@ func _update_wave_timers() -> void:
 	_wave_ticks += 1
 
 
-func _move_hero_step() -> void:
-	if not hero.alive or not hero.moving:
-		return
-	var budget: float = stats["speed"] * DT
-	while budget > EPS and not hero.path.is_empty():
-		var target: Vector2 = hero.path[0]
-		var distance: float = hero.pos.distance_to(target)
-		if distance <= budget + EPS:
-			hero.pos = target
-			hero.path.remove_at(0)
-			budget -= distance
-		else:
-			hero.pos = hero.pos.move_toward(target, budget)
-			budget = 0.0
-	hero.moving = not hero.path.is_empty()
+func _move_heroes_step() -> void:
+	for mover in heroes:
+		if not mover.alive or not mover.moving:
+			continue
+		var budget: float = mover.stats["speed"] * DT
+		while budget > EPS and not mover.path.is_empty():
+			var target: Vector2 = mover.path[0]
+			var distance: float = mover.pos.distance_to(target)
+			if distance <= budget + EPS:
+				mover.pos = target
+				mover.path.remove_at(0)
+				budget -= distance
+			else:
+				mover.pos = mover.pos.move_toward(target, budget)
+				budget = 0.0
+		mover.moving = not mover.path.is_empty()
 
 
+# Идущие и павшие (страж — и в дыму) отпускают всех, затем по порядку id берут свободных.
 func _update_holding() -> void:
-	if not hero.alive or hero.moving or Abilities.active(self, "smoke"):
-		release_all()
-		return
-	var radius: float = stats["melee_radius"]
+	var holding: Array[Hero] = []
+	for holder in heroes:
+		if not holder.alive or holder.moving \
+				or (holder.id == 0 and Abilities.active(self, "smoke")):
+			release_all(holder.id)
+		else:
+			holding.append(holder)
+	for holder in holding:
+		_hold(holder)
+
+
+func _hold(holder: Hero) -> void:
+	var radius: float = holder.stats["melee_radius"]
 	var candidates: Array[Enemy] = []
 	for enemy in enemies:
 		if not enemy.held and not EnemyAi.unstoppable(self, enemy) \
-				and enemy.pos.distance_to(hero.pos) <= radius + EPS:
+				and enemy.pos.distance_to(holder.pos) <= radius + EPS:
 			candidates.append(enemy)
 	candidates.sort_custom(func(a: Enemy, b: Enemy) -> bool:
 		var left_a: float = EnemyAi.remaining(self, a)
 		var left_b: float = EnemyAi.remaining(self, b)
 		return left_a < left_b if left_a != left_b else a.id < b.id)
 	for enemy in candidates:
-		if hero.held_ids.size() >= stats["max_held"]:
+		if holder.held_ids.size() >= holder.stats["max_held"]:
 			break
-		enemy.held = true
+		enemy.held_by = holder.id
 		# Замах только при первом захвате: иначе частыми приказами можно не получать урон.
 		if not enemy.was_held:
 			enemy.was_held = true
 			enemy.attack_cd = balance["hold_windup"]
-		hero.held_ids.append(enemy.id)
+		holder.held_ids.append(enemy.id)
 
 
-func release_all() -> void:
-	for id in hero.held_ids:
+func release_all(hero_id: int = 0) -> void:
+	for id in heroes[hero_id].held_ids:
 		var enemy: Enemy = find_enemy(id)
 		if enemy != null:
-			enemy.held = false
-	hero.held_ids.clear()
+			enemy.held_by = -1
+	heroes[hero_id].held_ids.clear()
 
 
 # До очереди урона: гибель по-прежнему решает весь урон шага.
 func _regen_hero() -> void:
-	hero.quiet_ticks += 1
-	hero.regen_active = false
-	if not hero.alive or not hero.held_ids.is_empty():
-		return
-	if hero.quiet_ticks * DT < float(balance["hero"]["regen_delay"]) - EPS:
-		return
-	if hero.hp >= hero.max_hp:
-		return
-	hero.hp = minf(hero.max_hp, hero.hp + hero.regen * DT)
-	# Накопленная погрешность не должна оставлять «почти полный» запас.
-	if hero.max_hp - hero.hp <= EPS:
-		hero.hp = hero.max_hp
-	hero.regen_active = hero.hp < hero.max_hp
+	for healed in heroes:
+		healed.quiet_ticks += 1
+		healed.regen_active = false
+		if not healed.alive or not healed.held_ids.is_empty():
+			continue
+		if healed.quiet_ticks * DT < float(balance["hero"]["regen_delay"]) - EPS:
+			continue
+		if healed.hp >= healed.max_hp:
+			continue
+		healed.hp = minf(healed.max_hp, healed.hp + healed.regen * DT)
+		# Накопленная погрешность не должна оставлять «почти полный» запас.
+		if healed.max_hp - healed.hp <= EPS:
+			healed.hp = healed.max_hp
+		healed.regen_active = healed.hp < healed.max_hp
 
 
 func _queue_melee(queue: Array[Dictionary]) -> void:
-	hero.attack_cd = maxf(0.0, hero.attack_cd - DT)
-	if hero.alive and not hero.moving and not hero.held_ids.is_empty() and hero.attack_cd <= EPS:
-		var target: int = hero.held_ids[0]
-		var damage: float = stats["damage"]
-		queue.append({"target": "enemy", "id": target, "amount": damage, "physical": true})
-		hero.attack_cd = stats["attack_interval"]
-		emit_event("hero_attack", {"target_id": target})
+	for fighter in heroes:
+		fighter.attack_cd = maxf(0.0, fighter.attack_cd - DT)
+		if fighter.alive and not fighter.moving and not fighter.held_ids.is_empty() \
+				and fighter.attack_cd <= EPS:
+			var target: int = fighter.held_ids[0]
+			var damage: float = fighter.stats["damage"]
+			queue.append({"target": "enemy", "id": target, "amount": damage, "physical": true})
+			fighter.attack_cd = fighter.stats["attack_interval"]
+			emit_event("hero_attack", {"hero_id": fighter.id, "target_id": target})
 	EnemyAi.queue_attacks(self, DT, queue)
 
 
@@ -407,15 +439,17 @@ func _apply_damage(item: Dictionary) -> void:
 				_slow(enemy, item["slow"])
 			emit_event("enemy_hit", {"id": enemy.id, "amount": amount})
 		"hero":
-			if not hero.alive or Abilities.active(self, "smoke"):
+			var victim: Hero = heroes[item["id"]]
+			# Дым и щит прикрывают только стража.
+			if not victim.alive or (victim.id == 0 and Abilities.active(self, "smoke")):
 				return
-			amount *= float(stats["damage_taken"])
-			if Abilities.active(self, "shield"):
+			amount *= float(victim.stats["damage_taken"])
+			if victim.id == 0 and Abilities.active(self, "shield"):
 				amount *= float(balance["abilities"]["shield"]["damage_factor"])
-			hero.hp = maxf(0.0, hero.hp - amount)
-			hero.quiet_ticks = 0
-			hero.regen_active = false
-			emit_event("hero_hit", {"amount": amount, "hp": hero.hp})
+			victim.hp = maxf(0.0, victim.hp - amount)
+			victim.quiet_ticks = 0
+			victim.regen_active = false
+			emit_event("hero_hit", {"hero_id": victim.id, "amount": amount, "hp": victim.hp})
 		"tower":
 			var tower: TowerSystem.Tower = find_tower(item["id"])
 			if tower == null:
@@ -440,7 +474,8 @@ func _settle_deaths() -> void:
 			continue
 		var data: Dictionary = balance["enemies"][enemy.type]
 		enemies.erase(enemy)
-		hero.held_ids.erase(enemy.id)
+		for holder in heroes:
+			holder.held_ids.erase(enemy.id)
 		gold += data["gold"]
 		mission_xp += data["xp"]
 		kills += 1
@@ -456,17 +491,32 @@ func _settle_deaths() -> void:
 			enemy.phase = 2
 			emit_event("ram_phase", {"id": enemy.id})
 	tower_system.settle(self)
-	if hero.alive and hero.hp <= EPS:
-		hero.alive = false
-		hero.regen_active = false
-		hero.moving = false
-		hero.path.clear()
-		release_all()
-		emit_event("hero_died", {"pos": hero.pos})
-		tower_system.on_hero_died(self)
-		for state: Dictionary in abilities.values():
+	for fallen in heroes:
+		if fallen.alive and fallen.hp <= EPS:
+			_fall(fallen)
+
+
+func _fall(fallen: Hero) -> void:
+	fallen.alive = false
+	fallen.regen_active = false
+	fallen.moving = false
+	fallen.path.clear()
+	release_all(fallen.id)
+	emit_event("hero_died", {"hero_id": fallen.id, "pos": fallen.pos})
+	for state: Dictionary in abilities.values():
+		if state["hero"] == fallen.id:
 			state["left"] = 0.0
+	if fallen.id == 0:
+		tower_system.on_hero_died(self)
 		Abilities.end_taunts(self)
+
+
+func fallen_heroes() -> Array[String]:
+	var result: Array[String] = []
+	for each in heroes:
+		if not each.alive:
+			result.append(each.type)
+	return result
 
 
 func _spawns_left() -> int:
@@ -501,6 +551,7 @@ func _check_outcome() -> void:
 		"towers_lost": towers_lost,
 		"goal_met": Outcome.goal_met(mission["goal"], result, gate_hp, towers_lost),
 		"gate_max_hp": gate_max_hp,
+		"fallen": fallen_heroes(),
 	}
 	emit_event("finished", {"result": result})
 

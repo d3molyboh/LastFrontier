@@ -222,6 +222,10 @@ func _show() -> void:
 		if not several and built.size() == 2:
 			break
 	sim.gold = 200
+	# Стрелок и инженер расходятся по своим местам, чтобы в кадре были все.
+	var posts: Array[Vector2i] = [Vector2i(5, 3), Vector2i(5, 5)]
+	for hero: RefCounted in sim.heroes.slice(1):
+		sim.move_hero(posts[hero.id - 1], hero.id)
 	sim.start_wave()
 	_advance(4.0)
 	sim.spawn_enemy("knight", 4.0)
@@ -249,9 +253,18 @@ func _show() -> void:
 	sim.spawn_enemy("infantry", maxf(0.0, near["dist"] - 1.6))
 	sim.spawn_enemy("infantry", maxf(0.0, near["dist"] - 2.2))
 	sim.link(built[1])
+	if sim.heroes.size() > 1:
+		# Повреждённые башни — чтобы было что чинить; приказ стрелку — кольцо и маршрут.
+		sim.resolve_damage(sim.towers.map(func(tower: RefCounted) -> Dictionary:
+			return {"target": "tower", "id": tower.id, "amount": tower.max_hp * 0.4,
+				"physical": false}))
+		main.battle_input.select_hero(1)
 	for ability: String in sim.abilities:
 		sim.use_ability(ability)
 	_advance(0.3)
+	if sim.heroes.size() > 1:
+		sim.move_hero(Vector2i(7, 2), 1)
+		_advance(0.1)
 	await _frame("05_abilities")
 
 	# Нажатие «Вызова» без целей и гибель выбранной башни.

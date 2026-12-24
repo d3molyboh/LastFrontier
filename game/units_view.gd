@@ -1,4 +1,6 @@
-# Страж, враги, башни, полосы здоровья, выстрелы, связь и знаки атаки.
+# Фигуры скоро заменят спрайты: до тех пор файл длиннее обычного предела.
+# gdlint: disable=max-file-lines
+# Герои, враги, башни, полосы здоровья, выстрелы, связь и знаки атаки.
 extends Node2D
 
 const UiTheme = preload("res://game/ui_theme.gd")
@@ -17,16 +19,29 @@ const DEBRIS_TIME: float = 0.9
 const ROMAN: Array[String] = ["I", "II", "III", "IV", "V"]
 # Высота полосы здоровья над ногами и её ширина.
 const BAR_HEIGHT: Dictionary = {
-	"hero": 76.0, "infantry": 66.0, "runner": 52.0, "knight": 72.0, "sapper": 66.0, "ram": 90.0,
+	"hero": 76.0, "archer": 70.0, "engineer": 68.0,
+	"infantry": 66.0, "runner": 52.0, "knight": 72.0, "sapper": 66.0, "ram": 90.0,
 }
-const BAR_WIDTH: Dictionary = {"hero": 48.0, "knight": 40.0, "ram": 84.0}
+const BAR_WIDTH: Dictionary = {
+	"hero": 48.0, "archer": 36.0, "engineer": 36.0, "knight": 40.0, "ram": 84.0,
+}
 const TOWER_BAR_HEIGHT: float = 70.0
+const HERO_KINDS: Array[String] = ["hero", "archer", "engineer"]
+# Цвет одежды павшего.
+const FALLEN_CLOTH: Dictionary = {
+	"guardian": UiTheme.HERO_BLUE, "archer": Color("4f7a46"), "engineer": Color("a8662c"),
+}
+# Насколько раздвигаются стоящие в одной клетке герои (в клетках).
+const HERO_SPREAD: float = 0.55
+const RING_TIME: float = 0.45
+const SPARK_TIME: float = 0.7
 
 # Оттенок фигуры (замедление); действует на _poly, _disc, _limb и _oval.
 static var _tint := Color.WHITE
 
 var main: Node
-var _prev: Dictionary = {}  # id → позиция до последнего шага; -1 — страж
+# Герои в словарях — под ключами -1 - id (страж — -1).
+var _prev: Dictionary = {}  # id → позиция до последнего шага
 var _last_pos: Dictionary = {}
 var _cooldowns: Dictionary = {}
 var _attack: Dictionary = {}
@@ -38,6 +53,8 @@ var _face: Dictionary = {}
 var _tracers: Array[Dictionary] = []
 var _lobs: Array[Dictionary] = []
 var _debris: Array[Dictionary] = []
+var _rings: Array[Dictionary] = []  # залп
+var _sparks: Dictionary = {}  # id башни → остаток вспышки ремонта
 var _clock: float = 0.0
 
 
@@ -49,11 +66,12 @@ func setup(p_main: Node) -> void:
 
 func reset() -> void:
 	for store: Dictionary in [_prev, _last_pos, _cooldowns, _attack, _flash, _tower_flash,
-			_recoil, _aim, _face]:
+			_recoil, _aim, _face, _sparks]:
 		store.clear()
 	_tracers.clear()
 	_lobs.clear()
 	_debris.clear()
+	_rings.clear()
 	queue_redraw()
 
 
@@ -61,7 +79,8 @@ func reset() -> void:
 func snapshot() -> void:
 	var sim: RefCounted = main.sim
 	_prev.clear()
-	_prev[-1] = sim.hero.pos
+	for hero: RefCounted in sim.heroes:
+		_prev[-1 - hero.id] = hero.pos
 	for enemy: RefCounted in sim.enemies:
 		_prev[enemy.id] = enemy.pos
 		_last_pos[enemy.id] = enemy.pos
@@ -83,18 +102,19 @@ func after_step() -> void:
 # Время эффектов стоит, пока стоит бой.
 func advance(delta: float) -> void:
 	_clock += delta
-	for timers: Dictionary in [_attack, _flash, _tower_flash, _recoil]:
+	for timers: Dictionary in [_attack, _flash, _tower_flash, _recoil, _sparks]:
 		for key: Variant in timers.keys():
 			timers[key] -= delta
 			if timers[key] <= 0.0:
 				timers.erase(key)
-	for effects: Array[Dictionary] in [_tracers, _lobs, _debris]:
+	for effects: Array[Dictionary] in [_tracers, _lobs, _debris, _rings]:
 		for effect: Dictionary in effects:
 			effect["left"] -= delta
 	var alive: Callable = func(effect: Dictionary) -> bool: return effect["left"] > 0.0
 	_tracers = _tracers.filter(alive)
 	_lobs = _lobs.filter(alive)
 	_debris = _debris.filter(alive)
+	_rings = _rings.filter(alive)
 
 
 func _process(_delta: float) -> void:
@@ -106,16 +126,28 @@ func _on_event(event: Dictionary) -> void:
 		"shot":
 			_on_shot(event)
 		"hero_shot":
-			_tracers.append({"points": [event["from"], event["to"]], "kind": "hero",
-				"left": TRACER_TIME})
+			var id: int = event["hero_id"]
+			_tracers.append({"points": [event["from"], event["to"]],
+				"kind": "hero" if id == 0 else "arrow", "left": TRACER_TIME})
+			if id != 0:
+				_attack[-1 - id] = ANIM_TIME
+				_face[-1 - id] = _facing(event["from"], event["to"], _face.get(-1 - id, 1.0))
 		"hero_attack":
-			_attack[-1] = ANIM_TIME
-			var target: Vector2 = _last_pos.get(event["target_id"], main.sim.hero.pos)
-			_face[-1] = _facing(main.sim.hero.pos, target, _face.get(-1, 1.0))
+			var id: int = event["hero_id"]
+			var from: Vector2 = main.sim.heroes[id].pos
+			_attack[-1 - id] = ANIM_TIME
+			var target: Vector2 = _last_pos.get(event["target_id"], from)
+			_face[-1 - id] = _facing(from, target, _face.get(-1 - id, 1.0))
+		"ability":
+			if event["name"] == "volley":
+				_rings.append({"pos": event["pos"], "radius": event["radius"], "left": RING_TIME})
+				_attack[-1 - event["hero_id"]] = ANIM_TIME
+		"tower_repaired":
+			_sparks[event["tower_id"]] = SPARK_TIME
 		"enemy_hit":
 			_flash[event["id"]] = 0.1
 		"hero_hit":
-			_flash[-1] = 0.1
+			_flash[-1 - event["hero_id"]] = 0.1
 		"tower_hit":
 			_tower_flash[event["tower_id"]] = 0.12
 		"tower_destroyed":
@@ -189,26 +221,32 @@ func _draw() -> void:
 	for tower: RefCounted in sim.towers:
 		items.append({"depth": float(tower.cell.x + tower.cell.y), "draw": _draw_tower.bind(tower)})
 	var bars: Array[Dictionary] = []
-	var hero_pos: Vector2 = _shown(-1, sim.hero.pos)
-	if sim.hero.alive:
-		items.append({"depth": hero_pos.x + hero_pos.y + 0.01,
-			"draw": _draw_unit.bind("hero", -1, hero_pos)})
-		bars.append({"pos": hero_pos, "kind": "hero", "share": sim.hero.hp / sim.hero.max_hp,
-			"held": false, "mode": ""})
-	else:
-		items.append({"depth": hero_pos.x + hero_pos.y - 0.3, "draw": _draw_fallen.bind(hero_pos)})
+	var anchors: Array[Vector2] = []
+	for hero: RefCounted in sim.heroes:
+		var at: Vector2 = hero_anchor(hero)
+		anchors.append(at)
+		var kind: String = _hero_kind(hero)
+		if hero.alive:
+			items.append({"depth": at.x + at.y + 0.01,
+				"draw": _draw_unit.bind(kind, -1 - hero.id, at)})
+			bars.append({"pos": at, "kind": kind, "share": hero.hp / hero.max_hp,
+				"held": false, "mode": ""})
+		else:
+			items.append({"depth": at.x + at.y - 0.3,
+				"draw": _draw_fallen.bind(at, FALLEN_CLOTH[hero.type])})
 	for enemy: RefCounted in sim.enemies:
 		var pos: Vector2 = _shown(enemy.id, enemy.pos)
-		# Удержанные смещаются к своей стороне, чтобы не слипаться со стражем.
+		# Удержанные смещаются к своей стороне, чтобы не слипаться с героем.
 		if enemy.held:
+			var holder: Vector2 = anchors[enemy.held_by]
 			var back: Vector2 = sim.map.pos_at(maxf(0.0, enemy.dist - 0.5), enemy.lane)
 			var away: Vector2 = back - enemy.pos
 			if enemy.mode != "road":
-				away = enemy.pos - hero_pos
-			var slot: int = sim.hero.held_ids.find(enemy.id)
+				away = enemy.pos - holder
+			var slot: int = sim.heroes[enemy.held_by].held_ids.find(enemy.id)
 			var side := Vector2(-away.y, away.x).normalized()
 			pos += away.normalized() * 0.42 + side * (0.48 if slot == 1 else -0.22)
-			_face[enemy.id] = _facing(pos, hero_pos, _face.get(enemy.id, 1.0))
+			_face[enemy.id] = _facing(pos, holder, _face.get(enemy.id, 1.0))
 		else:
 			_face[enemy.id] = _enemy_face(enemy)
 		items.append({"depth": pos.x + pos.y, "draw": _draw_unit.bind(enemy.type, enemy.id, pos)})
@@ -216,7 +254,8 @@ func _draw() -> void:
 			"held": enemy.held, "mode": enemy.mode})
 	items.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["depth"] < b["depth"])
 	_draw_zones()
-	_draw_link_line(hero_pos)
+	_draw_link_line(anchors[0])
+	_draw_selection(anchors)
 	for item: Dictionary in items:
 		(item["draw"] as Callable).call(self)
 		draw_set_transform(Vector2.ZERO)
@@ -226,8 +265,10 @@ func _draw() -> void:
 	for tower: RefCounted in sim.towers:
 		if levels_matter or tower.level >= 2:
 			_draw_level_plate(tower)
+	_draw_repairs()
 	_draw_tracers()
 	_draw_lobs()
+	_draw_rings()
 	_draw_debris()
 	for bar: Dictionary in bars:
 		_draw_bar(bar)
@@ -241,22 +282,97 @@ func _draw() -> void:
 	_draw_warnings()
 
 
+# Где стоит фигура героя (в клетках): стоящих вместе раздвигает по экрану.
+func hero_anchor(hero: RefCounted) -> Vector2:
+	var pos: Vector2 = _shown(-1 - hero.id, hero.pos)
+	if not hero.alive or hero.moving:
+		return pos
+	var group: Array = main.sim.heroes.filter(func(other: RefCounted) -> bool:
+		return other.alive and not other.moving and other.pos.distance_to(hero.pos) < 0.35)
+	if group.size() < 2:
+		return pos
+	var place: float = group.find(hero) - (group.size() - 1) * 0.5
+	return pos + Vector2(1, -1).normalized() * HERO_SPREAD * place
+
+
+func _hero_kind(hero: RefCounted) -> String:
+	return "hero" if hero.id == 0 else hero.type
+
+
+# Кольцо под выбранным героем и его маршрут; с одним стражем не нужны.
+func _draw_selection(anchors: Array[Vector2]) -> void:
+	var sim: RefCounted = main.sim
+	var id: int = main.ui_state["selected_hero_id"]
+	var hero: RefCounted = sim.heroes[id]
+	if sim.heroes.size() < 2 or not hero.alive or sim.phase == "finished":
+		return
+	var iso: RefCounted = main.iso
+	var dark := Color(0.04, 0.04, 0.06, 0.8)
+	var light := Color("ffe08a")
+	if hero.moving and not hero.path.is_empty():
+		var from: Vector2 = iso.to_screen(anchors[id])
+		for point: Vector2 in hero.path:
+			var to: Vector2 = iso.to_screen(point)
+			draw_line(from, to, dark, 5.0, true)
+			draw_dashed_line(from, to, light, 2.5, 9.0)
+			from = to
+		draw_circle(from, 5.0, light)
+	var ring: PackedVector2Array = iso.ring(anchors[id], 0.4, 28)
+	draw_polyline(ring, dark, 7.0, true)
+	draw_polyline(ring, light, 3.5, true)
+
+
+# Искры у башни, которую чинят.
+func _draw_repairs() -> void:
+	var iso: RefCounted = main.iso
+	for tower: RefCounted in main.sim.towers:
+		if not tower.repairing and not _sparks.has(tower.id):
+			continue
+		var at: Vector2 = iso.to_screen(Vector2(tower.cell), 34.0)
+		var count: int = 8 if _sparks.has(tower.id) else 4
+		for i in range(count):
+			var phase: float = fmod(_clock * 1.6 + float(i) / count, 1.0)
+			var spot: Vector2 = at + Vector2(sin(i * 2.4) * 24.0, 16.0 - phase * 38.0) * iso.zoom
+			var size: float = (5.0 if _sparks.has(tower.id) else 3.5) * (1.0 - phase * 0.6) * iso.zoom
+			for dir: Vector2 in [Vector2(size, 0), Vector2(0, size)]:
+				draw_line(spot - dir, spot + dir, OUTLINE, 4.0)
+				draw_line(spot - dir, spot + dir, Color("a8f08a"), 2.0)
+
+
+# Залп: кольцо по области и падающие стрелы.
+func _draw_rings() -> void:
+	var iso: RefCounted = main.iso
+	for effect: Dictionary in _rings:
+		var share: float = effect["left"] / RING_TIME
+		var center: Vector2 = effect["pos"]
+		var radius: float = effect["radius"]
+		var ring: PackedVector2Array = iso.ring(center, radius, 32)
+		draw_colored_polygon(ring.slice(0, ring.size() - 1), Color(1.0, 0.9, 0.5, 0.25 * share))
+		draw_polyline(ring, Color(1.0, 0.9, 0.55, share), 4.0, true)
+		for i in range(7):
+			var offset: Vector2 = Vector2.from_angle(i * 2.4) * radius * (0.2 + 0.11 * i)
+			var tip: Vector2 = iso.to_screen(center + offset, 50.0 * share)
+			draw_line(tip + Vector2(-5, -22) * iso.zoom, tip, OUTLINE, 4.0, true)
+			draw_line(tip + Vector2(-5, -22) * iso.zoom, tip, Color("ffe6a8"), 2.0, true)
+
+
 func _draw_unit(_canvas: CanvasItem, kind: String, id: int, pos: Vector2) -> void:
 	var iso: RefCounted = main.iso
 	var sim: RefCounted = main.sim
-	var enemy: RefCounted = sim.find_enemy(id) if id != -1 else null
-	var moving: bool = sim.hero.moving
+	var enemy: RefCounted = sim.find_enemy(id) if id > 0 else null
+	var hero: RefCounted = sim.heroes[-1 - id] if id < 0 else null
+	var moving: bool = hero != null and hero.moving
 	if enemy != null:
 		var standing: bool = enemy.mode == "attack_tower" or (kind == "ram"
 			and enemy.dist >= sim.map.lane_length(enemy.lane) - 0.001)
-		moving = not _is_held(id) and not standing
-	if id == -1 and sim.hero.moving and not sim.hero.path.is_empty():
-		_face[-1] = _facing(sim.hero.pos, sim.hero.path[0], _face.get(-1, 1.0))
+		moving = not enemy.held and not standing
+	if hero != null and hero.moving and not hero.path.is_empty():
+		_face[id] = _facing(hero.pos, hero.path[0], _face.get(id, 1.0))
 	var step: float = 0.0
 	if moving:
-		var speed: float = main.balance["hero"]["speed"] if id == -1 \
-			else main.balance["enemies"][kind]["speed"]
-		var time: float = sim.time + main.alpha() * sim.DT + float(_clock if id == -1 else 0.0)
+		var speed: float = main.balance["enemies"][kind]["speed"] if enemy != null \
+			else main.balance["hero"]["speed"] if id == -1 else hero.stats["speed"]
+		var time: float = sim.time + main.alpha() * sim.DT + float(_clock if hero != null else 0.0)
 		step = sin(time * speed * 7.0 + id)
 	var lunge: float = sin((_attack.get(id, 0.0) / ANIM_TIME) * PI) * 8.0 if _attack.has(id) else 0.0
 	var face: float = _face.get(id, 1.0)
@@ -291,10 +407,6 @@ func _ability_on(name: String) -> bool:
 	return state.get("left", 0.0) > 0.0
 
 
-func _is_held(id: int) -> bool:
-	return main.sim.hero.held_ids.has(id)
-
-
 static func _poly(c: CanvasItem, points: Array, fill: Color) -> void:
 	var packed := PackedVector2Array(points)
 	c.draw_colored_polygon(packed, fill * _tint)
@@ -326,6 +438,10 @@ static func draw_figure(c: CanvasItem, kind: String, step: float = 0.0, strike: 
 	match kind:
 		"hero":
 			_figure_hero(c, step, strike)
+		"archer":
+			_figure_archer(c, step, strike)
+		"engineer":
+			_figure_engineer(c, step, strike)
 		"infantry":
 			_figure_infantry(c, step, strike)
 		"runner":
@@ -355,6 +471,46 @@ static func _figure_hero(c: CanvasItem, step: float, strike: float) -> void:
 		Vector2(4, -22)], UiTheme.HERO_BLUE)
 	c.draw_line(Vector2(12, -37), Vector2(12, -15), Color("e8c14d"), 3.0)
 	c.draw_line(Vector2(6, -30), Vector2(18, -30), Color("e8c14d"), 3.0)
+
+
+# Стрелок: капюшон, плащ и длинный лук.
+static func _figure_archer(c: CanvasItem, step: float, strike: float) -> void:
+	_limb(c, Vector2(-4, -17), Vector2(-5 - step * 6, -1), 5.0, Color("3a3226"))
+	_limb(c, Vector2(4, -17), Vector2(5 + step * 6, -1), 5.0, Color("4a4032"))
+	_limb(c, Vector2(-12, -24), Vector2(-7, -42), 6.0, Color("6d4a2e"))
+	_poly(c, [Vector2(-8, -40), Vector2(7, -40), Vector2(9, -15), Vector2(-9, -15)],
+		Color("4f7a46"))
+	_disc(c, Vector2(0, -46), 7.0, SKIN)
+	_poly(c, [Vector2(-10, -42), Vector2(-9, -54), Vector2(0, -61), Vector2(9, -53),
+		Vector2(3, -51), Vector2(-4, -48)], Color("3f6638"))
+	var bow := Vector2(13 + strike * 3, -31)
+	var arc := PackedVector2Array([bow + Vector2(-4, -21), bow + Vector2(5, -11),
+		bow + Vector2(7, 0), bow + Vector2(5, 11), bow + Vector2(-4, 21)])
+	c.draw_polyline(arc, OUTLINE, 6.0, true)
+	c.draw_polyline(arc, Color("c08a55") * _tint, 3.0, true)
+	var nock := bow + Vector2(-4 - (1.0 - strike) * 7.0, 0)
+	c.draw_polyline(PackedVector2Array([arc[0], nock, arc[4]]), Color("e9e2cc"), 1.2, true)
+	_limb(c, Vector2(2, -32), nock, 3.0, SKIN)
+	c.draw_line(nock, nock + Vector2(24, 0), Color("e8edf5"), 2.0, true)
+
+
+# Инженер: кожаный фартук, шапка и молот.
+static func _figure_engineer(c: CanvasItem, step: float, strike: float) -> void:
+	_limb(c, Vector2(-5, -15), Vector2(-6 - step * 6, -1), 6.0, Color("37394a"))
+	_limb(c, Vector2(5, -15), Vector2(6 + step * 6, -1), 6.0, Color("44475a"))
+	_poly(c, [Vector2(-10, -38), Vector2(9, -38), Vector2(10, -13), Vector2(-10, -13)],
+		Color("a8662c"))
+	_poly(c, [Vector2(-6, -30), Vector2(7, -30), Vector2(9, -8), Vector2(-7, -8)],
+		Color("6a4a30"))
+	c.draw_line(Vector2(-10, -23), Vector2(10, -23), Color("e8c14d"), 3.0)
+	_disc(c, Vector2(0, -45), 7.5, SKIN)
+	_poly(c, [Vector2(-9, -48), Vector2(-5, -56), Vector2(6, -56), Vector2(11, -48)],
+		Color("d8b13a"))
+	_poly(c, [Vector2(-3, -41), Vector2(7, -41), Vector2(3, -33)], Color("8a5a32"))
+	var head: Vector2 = Vector2(-13, -54).lerp(Vector2(27, -22), strike)
+	_limb(c, Vector2(6, -27), head, 3.5, WOOD.lightened(0.15))
+	var across: Vector2 = (head - Vector2(6, -27)).orthogonal().normalized()
+	_limb(c, head - across * 8.0, head + across * 8.0, 9.0, STEEL)
 
 
 static func _figure_infantry(c: CanvasItem, step: float, strike: float) -> void:
@@ -461,18 +617,18 @@ static func _figure_ram(c: CanvasItem, step: float, strike: float, phase: int) -
 		c.draw_line(Vector2(x, -6) - spoke, Vector2(x, -6) + spoke, STEEL.darkened(0.3), 2.0)
 
 
-# Лежащее тело и щит погибшего стража.
-func _draw_fallen(_canvas: CanvasItem, pos: Vector2) -> void:
+# Лежащее тело и щит погибшего героя; cloth — цвет его одежды.
+func _draw_fallen(_canvas: CanvasItem, pos: Vector2, cloth: Color) -> void:
 	var iso: RefCounted = main.iso
 	draw_set_transform(iso.to_screen(pos), 0.0, Vector2.ONE * iso.zoom)
 	_oval(self, Vector2(0, 0), Vector2(30, 11), Color(0, 0, 0, 0.35))
 	_poly(self, [Vector2(-20, -8), Vector2(6, -12), Vector2(14, 4), Vector2(-24, 3)],
-		UiTheme.HERO_BLUE.darkened(0.3))
+		cloth.darkened(0.3))
 	_limb(self, Vector2(-14, -4), Vector2(8, -5), 9.0, STEEL.darkened(0.3))
 	_disc(self, Vector2(17, -6), 7.0, STEEL.darkened(0.2))
 	_limb(self, Vector2(-30, 8), Vector2(-4, 10), 3.0, Color("cfd5e0"))
 	_poly(self, [Vector2(8, -2), Vector2(27, 1), Vector2(22, 12), Vector2(9, 11)],
-		UiTheme.HERO_BLUE)
+		cloth)
 	draw_line(Vector2(17, 1), Vector2(15, 9), Color("e8c14d"), 2.5)
 
 
@@ -742,6 +898,10 @@ func _draw_tracers() -> void:
 				var side: Vector2 = dir.orthogonal() * 8.0
 				draw_colored_polygon(PackedVector2Array([last + dir * 12.0, last + side,
 					last - side]), STEEL)
+			"arrow":
+				var start: Vector2 = last - dir * minf(30.0 * iso.zoom, line[0].distance_to(last))
+				draw_line(start, last, OUTLINE, 3.5, true)
+				draw_line(start, last, Color("c9f0a0"), 1.5, true)
 			"hero":
 				draw_line(line[0], last, OUTLINE, 4.0, true)
 				draw_line(line[0], last, Color("9fe4ff"), 2.0, true)
@@ -798,7 +958,7 @@ func _draw_bar(bar: Dictionary) -> void:
 	var thick: float = 9.0 if kind == "ram" else 6.0
 	var rect := Rect2(at - Vector2(width * 0.5, 0), Vector2(width, thick))
 	draw_rect(rect.grow(2.0), Color(0.04, 0.04, 0.06, 0.92))
-	var color: Color = Color("6fc1ff") if kind == "hero" else Color("e6664f")
+	var color: Color = Color("6fc1ff") if kind in HERO_KINDS else Color("e6664f")
 	draw_rect(Rect2(rect.position, Vector2(width * clampf(bar["share"], 0.0, 1.0), thick)), color)
 	if kind == "ram":
 		# Отметка половины: там ломается обшивка.

@@ -3,3 +3,4 @@
 *.keystore
 build/
 android/
+__pycache__/

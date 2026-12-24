@@ -1,8 +1,13 @@
-# Состояние стража и врага.
+# Состояние героя и врага.
 extends RefCounted
 
 
 class Hero extends RefCounted:
+	# Индекс в sim.heroes; 0 — страж.
+	var id: int = 0
+	var type: String = "guardian"
+	# Параметры, как sim.stats, свои у каждого.
+	var stats: Dictionary = {}
 	var pos: Vector2
 	var hp: float
 	var max_hp: float
@@ -11,7 +16,7 @@ class Hero extends RefCounted:
 	var moving: bool = false
 	var held_ids: Array[int] = []
 	var attack_cd: float = 0.0
-	# Перезарядка выстрела от предмета.
+	# Перезарядка выстрела: предмет стража или лук стрелка.
 	var shot_cd: float = 0.0
 	# HP в секунду вне боя.
 	var regen: float = 0.0
@@ -30,7 +35,11 @@ class Enemy extends RefCounted:
 	# Пройдено по своей линии; вне дороги — у ближайшей точки линии.
 	var dist: float = 0.0
 	var pos: Vector2
-	var held: bool = false
+	# id героя, который держит; -1 — свободен.
+	var held_by: int = -1
+	var held: bool:
+		get:
+			return held_by >= 0
 	var was_held: bool = false
 	var attack_cd: float = 0.0
 	# "road", "hunt", "attack_tower", "taunt", "return".

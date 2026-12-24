@@ -1,0 +1,270 @@
+{
+ "maps/bridges_south": {
+  "file": "maps/bridges_south.webp",
+  "size": [
+   2760,
+   1350
+  ],
+  "anchor": [
+   1242,
+   351
+  ],
+  "scale": 0.666667
+ },
+ "towers/crossbow_1_base": {
+  "frame": [
+   151,
+   155
+  ],
+  "anchor": [
+   65,
+   112
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "family": "crossbow",
+  "level": 1,
+  "muzzle_lift": 43.9,
+  "file": "towers/crossbow_1_base.png"
+ },
+ "towers/crossbow_1_weapon": {
+  "frame": [
+   148,
+   132
+  ],
+  "anchor": [
+   74,
+   162
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 16,
+  "anims": {
+   "aim": [
+    0,
+    1
+   ],
+   "attack": [
+    1,
+    1
+   ]
+  },
+  "family": "crossbow",
+  "level": 1,
+  "muzzle_lift": 43.9,
+  "file": "towers/crossbow_1_weapon.png"
+ },
+ "towers/crossbow_4_base": {
+  "frame": [
+   173,
+   188
+  ],
+  "anchor": [
+   75,
+   137
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "family": "crossbow",
+  "level": 4,
+  "muzzle_lift": 58.9,
+  "file": "towers/crossbow_4_base.png"
+ },
+ "towers/crossbow_4_weapon": {
+  "frame": [
+   146,
+   133
+  ],
+  "anchor": [
+   73,
+   193
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 16,
+  "anims": {
+   "aim": [
+    0,
+    1
+   ],
+   "attack": [
+    1,
+    1
+   ]
+  },
+  "family": "crossbow",
+  "level": 4,
+  "muzzle_lift": 58.9,
+  "file": "towers/crossbow_4_weapon.png"
+ },
+ "units/guardian": {
+  "frame": [
+   260,
+   225
+  ],
+  "anchor": [
+   130,
+   173
+  ],
+  "scale": 0.5,
+  "columns": 12,
+  "directions": 8,
+  "anims": {
+   "idle": [
+    0,
+    1
+   ],
+   "walk": [
+    1,
+    6
+   ],
+   "attack": [
+    7,
+    4
+   ],
+   "dead": [
+    11,
+    1
+   ]
+  },
+  "height": 1.18,
+  "fps": {
+   "walk": 10,
+   "attack": 12
+  },
+  "file": "units/guardian.png"
+ },
+ "units/infantry": {
+  "frame": [
+   318,
+   208
+  ],
+  "anchor": [
+   159,
+   164
+  ],
+  "scale": 0.5,
+  "columns": 11,
+  "directions": 8,
+  "anims": {
+   "idle": [
+    0,
+    1
+   ],
+   "walk": [
+    1,
+    6
+   ],
+   "attack": [
+    7,
+    4
+   ]
+  },
+  "height": 0.95,
+  "fps": {
+   "walk": 10,
+   "attack": 12
+  },
+  "file": "units/infantry.png"
+ },
+ "walls/gate_0": {
+  "frame": [
+   129,
+   167
+  ],
+  "anchor": [
+   64,
+   152
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "walls/gate_0.png"
+ },
+ "walls/gate_1": {
+  "frame": [
+   129,
+   169
+  ],
+  "anchor": [
+   64,
+   152
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "walls/gate_1.png"
+ },
+ "walls/gate_2": {
+  "frame": [
+   126,
+   180
+  ],
+  "anchor": [
+   64,
+   145
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "walls/gate_2.png"
+ },
+ "walls/gate_3": {
+  "frame": [
+   129,
+   180
+  ],
+  "anchor": [
+   64,
+   145
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "walls/gate_3.png"
+ },
+ "walls/gate_post": {
+  "frame": [
+   94,
+   185
+  ],
+  "anchor": [
+   47,
+   164
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "walls/gate_post.png"
+ },
+ "walls/wall_x": {
+  "frame": [
+   140,
+   136
+  ],
+  "anchor": [
+   70,
+   102
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "walls/wall_x.png"
+ },
+ "walls/wall_y": {
+  "frame": [
+   140,
+   136
+  ],
+  "anchor": [
+   70,
+   102
+  ],
+  "scale": 0.5,
+  "columns": 1,
+  "directions": 1,
+  "file": "walls/wall_y.png"
+ }
+}

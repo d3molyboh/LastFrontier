@@ -65,6 +65,7 @@ var gate_label: Label
 var duration_label: Label
 var kills_label: Label
 var towers_label: Label
+var fallen_label: Label
 var goal_label: Label
 var xp_label: Label
 var reason_label: Label
@@ -135,6 +136,7 @@ func _build() -> void:
 	duration_label = _line(battle)
 	kills_label = _line(battle)
 	towers_label = _line(battle)
+	fallen_label = _line(battle)
 	goal_label = _line(battle, UiTheme.FONT_SMALL)
 	var progress: VBoxContainer = _half()
 	xp_label = _line(progress)
@@ -241,6 +243,13 @@ func _fill(record: Dictionary) -> void:
 	duration_label.text = "Длительность %d:%02d" % [seconds / 60, seconds % 60]
 	kills_label.text = "Убито %d из %d" % [record.get("kills", 0), _total_enemies(mission)]
 	towers_label.text = "Потеряно башен: %d" % record.get("towers_lost", 0)
+	# Страж виден в заголовке; здесь — только стрелок и инженер.
+	var fallen: Array = record.get("fallen", []).filter(func(type: String) -> bool:
+		return type != "guardian")
+	fallen_label.visible = not fallen.is_empty()
+	var names: Array = fallen.map(func(type: String) -> String:
+		return main.balance["heroes"][type]["name"].to_lower())
+	fallen_label.text = "Пали: %s" % ", ".join(PackedStringArray(names))
 	var goal: Variant = mission["goal"]
 	goal_label.visible = goal != null
 	if goal != null:

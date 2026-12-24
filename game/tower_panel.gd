@@ -223,7 +223,9 @@ func _make_branches(type: String) -> void:
 	for branch: String in main.balance["towers"][type]["branches"]:
 		var button: Button = _button("", 420)
 		button.custom_minimum_size.y = 96
-		button.add_theme_font_size_override("font_size", UiTheme.FONT_SMALL)
+		# Длинные строки переносятся: панель стоит правее кнопок героев.
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		button.add_theme_font_size_override("font_size", UiTheme.FONT_SMALL - 2)
 		button.pressed.connect(func() -> void:
 			main.sim.upgrade(main.ui_state["selected_tower_id"], branch)
 			_refresh())
@@ -280,8 +282,8 @@ func _place(tower: RefCounted) -> void:
 	if not branch_panel.visible:
 		return
 	branch_panel.size = branch_panel.get_combined_minimum_size()
-	# Правее кнопок способностей и так, чтобы не накрыть саму башню.
-	var x: float = maxf(margins["left"] + 184.0, (view.x - branch_panel.size.x) * 0.5)
+	# Правее кнопок героев и так, чтобы не накрыть саму башню.
+	var x: float = maxf(main.hero_bar.right_edge() + 8.0, (view.x - branch_panel.size.x) * 0.5)
 	var y: float = top - branch_panel.size.y - 8.0
 	if main.iso.to_screen(Vector2(tower.cell)).y > y - 12.0:
 		y = margins["top"] + UiTheme.TOP_BAR + 8.0

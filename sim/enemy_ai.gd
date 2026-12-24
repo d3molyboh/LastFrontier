@@ -199,9 +199,11 @@ static func queue_attacks(sim: RefCounted, dt: float, queue: Array[Dictionary]) 
 		var data: Dictionary = sim.balance["enemies"][enemy.type]
 		var taunting: bool = enemy.mode == "taunt" and sim.hero.alive \
 			and enemy.pos.distance_to(sim.hero.pos) <= float(sim.stats["melee_radius"]) + EPS
+		# Удержанный бьёт того, кто держит; вызванный — стража.
 		if enemy.held or taunting:
 			var amount: float = data["dps"] * data["attack_interval"]
-			queue.append({"target": "hero", "id": 0, "amount": amount, "physical": true})
+			queue.append({"target": "hero", "id": maxi(0, enemy.held_by), "amount": amount,
+				"physical": true})
 		elif enemy.mode == "attack_tower" and sim.find_tower(enemy.target_tower_id) != null:
 			var amount: float = data["tower_dps"] * data["attack_interval"]
 			queue.append({

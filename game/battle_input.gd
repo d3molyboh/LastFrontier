@@ -1,4 +1,4 @@
-# Касания и мышь: приказы, выбор башни, режим постройки, Esc и «Назад».
+# Касания и мышь: приказы, выбор героя и башни, режим постройки, Esc и «Назад».
 # Касание обрабатывается как ScreenTouch, эмулированная из него мышь пропускается:
 # так действие срабатывает ровно один раз. Кнопки интерфейса получают эту мышь сами.
 extends Node
@@ -50,6 +50,8 @@ func setup(p_main: Node) -> void:
 	main.sim_event.connect(func(event: Dictionary) -> void:
 		if event["type"] == "finished":
 			reset()
+		elif event["type"] == "hero_died":
+			_reselect()
 		elif event["type"] == "tower_destroyed" \
 				and event["tower_id"] == main.ui_state["selected_tower_id"]:
 			close_card())
@@ -65,6 +67,22 @@ func reset() -> void:
 func drop_press() -> void:
 	_press = ""
 	_dragged = false
+
+
+# Выбор героя портретом или тапом; павшего выбрать нельзя.
+func select_hero(id: int) -> void:
+	if main.sim.heroes[id].alive:
+		main.ui_state["selected_hero_id"] = id
+
+
+# После гибели выбранного приказы получает первый живой.
+func _reselect() -> void:
+	if main.sim.heroes[main.ui_state["selected_hero_id"]].alive:
+		return
+	for hero: RefCounted in main.sim.heroes:
+		if hero.alive:
+			main.ui_state["selected_hero_id"] = hero.id
+			return
 
 
 # Открывает режим постройки; уже открытый — переключает тип башни.
@@ -112,8 +130,10 @@ func confirm_build() -> void:
 	main.ui_state["selected_tower_id"] = result["tower_id"]
 
 
-# Текст причины отказа команды sim/.
-func reason_text(result: Dictionary) -> String:
+# Текст причины отказа команды sim/; hero_id — чья команда.
+func reason_text(result: Dictionary, hero_id: int = 0) -> String:
+	if result["reason"] == "hero_dead" and hero_id != 0:
+		return "%s пал" % main.balance["heroes"][main.sim.heroes[hero_id].type]["name"]
 	if result["reason"] == "no_gold":
 		return "не хватает %d" % result["missing"]
 	return REASONS.get(result["reason"], "")
@@ -227,6 +247,12 @@ func _release_build(pos: Vector2, touch: bool, dragged: bool) -> void:
 
 
 func _tap(pos: Vector2) -> void:
+	var hero_id: int = hero_at(pos)
+	if hero_id != -1:
+		marker = {}
+		close_card()
+		select_hero(hero_id)
+		return
 	var tower_id: int = tower_at(pos)
 	if tower_id != -1:
 		marker = {}
@@ -234,16 +260,41 @@ func _tap(pos: Vector2) -> void:
 		return
 	close_card()
 	var cell: Vector2i = main.iso.cell_at(pos)
-	var result: Dictionary = main.sim.move_hero(cell)
+	var selected: int = main.ui_state["selected_hero_id"]
+	var result: Dictionary = main.sim.move_hero(cell, selected)
 	if result["ok"]:
 		marker = {"pos": main.iso.to_screen(Vector2(cell)), "ok": true, "text": "", "left": MARKER_TIME}
 	elif result["reason"] != "out_of_bounds":
-		var text: String = reason_text(result)
+		var text: String = reason_text(result, selected)
 		if result["reason"] == "wall":
 			# Река для стража — тоже преграда.
 			text = "Здесь вода" if main.sim.map.cell_class(cell) == "water" else text.capitalize()
 		marker = {"pos": main.iso.to_screen(Vector2(cell)), "ok": false, "text": text,
 			"left": MARKER_TIME}
+
+
+# id невыбранного живого героя, в чью фигуру попали, или -1. Тап по выбранному — обычный
+# тап по клетке, поэтому с одним стражем всё по-прежнему.
+func hero_at(pos: Vector2) -> int:
+	var best: int = -1
+	var best_depth: float = -INF
+	for hero: RefCounted in main.sim.heroes:
+		if not hero.alive or hero.id == main.ui_state["selected_hero_id"]:
+			continue
+		var anchor: Vector2 = main.units_view.hero_anchor(hero)
+		if hero_rect(anchor).has_point(pos) and anchor.x + anchor.y > best_depth:
+			best = hero.id
+			best_depth = anchor.x + anchor.y
+	return best
+
+
+# Прямоугольник вокруг фигуры героя на экране. Верх ниже центра клетки позади,
+# чтобы тап по башне за спиной героя оставался тапом по башне.
+func hero_rect(anchor: Vector2) -> Rect2:
+	var zoom: float = main.iso.zoom
+	var feet: Vector2 = main.iso.to_screen(anchor)
+	var half: float = maxf(22.0, 20.0 * zoom)
+	return Rect2(feet + Vector2(-half, -44.0 * zoom), Vector2(half * 2.0, 54.0 * zoom))
 
 
 # id башни под точкой экрана или -1: сначала клетка, затем видимая фигура.

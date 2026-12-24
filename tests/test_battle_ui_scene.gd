@@ -166,11 +166,12 @@ func test_link_in_new_mission() -> void:
 
 func test_ability_buttons() -> void:
 	await _start("siege", ["smoke_cloak"])
-	var bar: Control = main.ability_bar
+	var bar: Control = main.hero_bar
 	await _frames(2)
-	assert_eq(bar.buttons.keys(), ["taunt", "shield", "smoke"])
-	for button: Button in bar.buttons.values():
+	assert_eq(bar.buttons.keys(), ["taunt", "shield", "smoke", "volley", "repair"])
+	for button: Button in bar.buttons.values() + bar.portraits.values():
 		var rect: Rect2 = button.get_global_rect()
+		assert_true(rect.size.x >= 64.0 and rect.size.y >= 64.0, "мелкая кнопка %s" % rect)
 		for other: Control in [main.tower_panel.build_bar, main.hud.pause_button,
 				main.hud.speed_button, main.hud.wave_panel]:
 			assert_false(rect.intersects(other.get_global_rect()), "пересечение: %s" % rect)
@@ -187,26 +188,32 @@ func test_ability_buttons() -> void:
 		assert_true(main.sim.abilities[name]["left"] > 0.0, name)
 		assert_true(bar.buttons[name].active, "активное состояние %s" % name)
 		assert_true(bar.buttons[name].disabled)
-		assert_true(bar.buttons[name].text.contains("действует"), bar.buttons[name].text)
+		assert_true(bar.buttons[name].seconds > 0, "секунды действия")
 	assert_eq(main.sim.hero.path, before, "кнопки не двигают стража")
 	for i in range(roundi(5.0 / main.sim.DT)):
 		main.sim.step()
 	await _frames(2)
 	assert_false(bar.buttons["shield"].active)
-	assert_true(bar.buttons["shield"].text.ends_with(" с"), "секунды восстановления")
+	assert_true(bar.buttons["shield"].seconds > 0, "секунды восстановления")
 	assert_true(bar.buttons["shield"].share < 1.0)
 
 	main.sim.resolve_damage([Helpers.hit("hero", 0, 9999.0)])
 	await _frames(2)
-	for button: Button in bar.buttons.values():
-		assert_true(button.disabled, "после гибели")
+	for name: String in ["taunt", "shield", "smoke"]:
+		assert_true(bar.buttons[name].disabled, "после гибели")
+	assert_true(bar.portraits[0].dead)
+	assert_false(bar.buttons["volley"].disabled, "способности живых остаются")
+	main.sim.resolve_damage([Helpers.hit("hero", 1, 9999.0)])
+	await _frames(2)
+	assert_true(bar.buttons["volley"].disabled)
+	assert_false(bar.buttons["repair"].disabled)
 	await _stop()
 
 
 func test_no_abilities_in_gates() -> void:
 	await _start("gates")
-	assert_true(main.ability_bar.buttons.is_empty())
-	assert_false(main.ability_bar.visible)
+	assert_true(main.hero_bar.buttons.is_empty())
+	assert_eq(main.hero_bar.portraits.size(), 1, "портрет стража")
 	assert_false(main.hud.mission_label.visible)
 	assert_eq(main.tower_panel.build_buttons.size(), 1)
 	await _stop()

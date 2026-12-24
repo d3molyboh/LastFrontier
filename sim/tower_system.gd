@@ -23,6 +23,8 @@ class Tower extends RefCounted:
 	var burst_left: int = 0
 	var burst_cd: float = 0.0
 	var burst_target: int = -1
+	# Инженер чинит прямо сейчас (для показа).
+	var repairing: bool = false
 
 
 var _next_id: int = 1

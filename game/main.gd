@@ -18,7 +18,7 @@ const UnitsView = preload("res://game/units_view.gd")
 const Hud = preload("res://game/hud.gd")
 const BattleInput = preload("res://game/battle_input.gd")
 const TowerPanel = preload("res://game/tower_panel.gd")
-const AbilityBar = preload("res://game/ability_bar.gd")
+const HeroBar = preload("res://game/hero_bar.gd")
 const PauseMenu = preload("res://game/pause_menu.gd")
 const ResultsPanel = preload("res://game/results_panel.gd")
 
@@ -38,11 +38,12 @@ var ui: CanvasLayer
 var hud: Hud
 var battle_input: BattleInput
 var tower_panel: TowerPanel
-var ability_bar: AbilityBar
+var hero_bar: HeroBar
 var pause_menu: PauseMenu
 var results_panel: ResultsPanel
 # Только для показа: {} или {cell, ok, range}; -1 — башня не выбрана.
-var ui_state: Dictionary = {"build_preview": {}, "selected_tower_id": -1}
+# selected_hero_id — кому идут приказы движения.
+var ui_state: Dictionary = {"build_preview": {}, "selected_tower_id": -1, "selected_hero_id": 0}
 
 # Скорость боя (кнопка ×1/×2, отладочный прогон) и остановка цикла для прогона.
 # restart() скорость не сбрасывает.
@@ -98,12 +99,12 @@ func _assemble() -> void:
 	add_child(ui)
 	hud = Hud.new()
 	tower_panel = TowerPanel.new()
-	ability_bar = AbilityBar.new()
+	hero_bar = HeroBar.new()
 	pause_menu = PauseMenu.new()
 	results_panel = ResultsPanel.new()
-	for panel: Control in [hud, tower_panel, ability_bar, pause_menu, results_panel]:
+	for panel: Control in [hud, tower_panel, hero_bar, pause_menu, results_panel]:
 		ui.add_child(panel)
-	for part: Node in [field_view, units_view, hud, battle_input, tower_panel, ability_bar,
+	for part: Node in [field_view, units_view, hud, battle_input, tower_panel, hero_bar,
 			pause_menu, results_panel]:
 		part.call("setup", self)
 	results_panel.replay_requested.connect(restart)
@@ -117,6 +118,7 @@ func restart() -> void:
 	_committed = false
 	ui_state["build_preview"] = {}
 	ui_state["selected_tower_id"] = -1
+	ui_state["selected_hero_id"] = 0
 	_relayout()
 	battle_restarted.emit()
 

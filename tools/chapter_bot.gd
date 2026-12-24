@@ -1,5 +1,6 @@
-# Бот миссий главы: план покупок и поведение стража. Без SceneTree: действует только
+# Бот миссий главы: план покупок и поведение героев. Без SceneTree: действует только
 # командами sim (build, upgrade, link, move_hero, use_ability, start_wave).
+# Тактика (--hero) задаёт стража; стрелок и инженер играют одинаково при любой.
 # Случайности нет: одинаковые входы дают одинаковый бой.
 extends RefCounted
 
@@ -18,6 +19,8 @@ const LAST_HP: float = 0.2
 # Враг, которому до ворот меньше стольких секунд, — срочная угроза.
 const URGENT_TIME: float = 6.0
 const WIDE_LIMIT: int = 16
+# Враг вне дороги ближе этого — стрелок и инженер отходят.
+const SHY_RADIUS: float = 2.0
 
 var plan: String
 var guard: String
@@ -34,6 +37,10 @@ var _steps: int = 0
 var _goal := Vector2i(-1, -1)
 var _retreating: bool = false
 var _target_id: int = -1
+# id героя → клетка последнего приказа (стрелок и инженер).
+var _orders: Dictionary = {}
+var _archer_post := Vector2i(-1, -1)
+var _post_towers: int = -1
 
 
 func _init(balance: Dictionary, p_plan: String, p_guard: String,
@@ -83,6 +90,7 @@ func tick(sim: BattleSim) -> void:
 		while _shop(sim):
 			pass
 		_command_hero(sim)
+		_command_others(sim)
 		sim.start_wave()
 		return
 	_steps += 1
@@ -90,6 +98,7 @@ func tick(sim: BattleSim) -> void:
 		return
 	_shop(sim)
 	_command_hero(sim)
+	_command_others(sim)
 
 
 # --- Покупки ---
@@ -385,7 +394,7 @@ func _use_abilities(sim: BattleSim, hp: float) -> void:
 	var incoming: float = 0.0
 	var reach: float = float(sim.stats["melee_radius"]) + 0.05
 	for enemy: RefCounted in sim.enemies:
-		if enemy.held or (enemy.mode == "taunt" and enemy.pos.distance_to(sim.hero.pos) <= reach):
+		if enemy.held_by == 0 or (enemy.mode == "taunt" and enemy.pos.distance_to(sim.hero.pos) <= reach):
 			incoming += float(sim.balance["enemies"][enemy.type]["dps"])
 	if sim.abilities.has("smoke") and hp < 0.25 and incoming > 0.0:
 		if sim.use_ability("smoke")["ok"]:
@@ -568,3 +577,157 @@ func _is_safe(sim: BattleSim, cell: Vector2i) -> bool:
 		if closest.distance_to(Vector2(cell)) <= float(sim.stats["melee_radius"]) + EPS:
 			return false
 	return true
+
+
+# --- Стрелок и инженер ---
+
+
+func _command_others(sim: BattleSim) -> void:
+	for hero: RefCounted in sim.heroes:
+		if hero.id == 0 or not hero.alive:
+			continue
+		if hero.type == "archer":
+			_use_volley(sim, hero)
+		else:
+			_use_repair(sim, hero)
+		var threats: Array = _close_threats(sim, hero)
+		if not threats.is_empty():
+			_order(sim, hero, _escape_cell(sim, hero, threats))
+		elif hero.type == "archer":
+			_order(sim, hero, _post_of_archer(sim))
+		else:
+			_order(sim, hero, _workplace(sim, hero))
+
+
+# Приказ только при смене цели.
+func _order(sim: BattleSim, hero: RefCounted, cell: Vector2i) -> void:
+	if not hero.moving and hero.pos.distance_to(Vector2(cell)) < 0.001:
+		return
+	if hero.moving and _orders.get(hero.id) == cell:
+		return
+	if sim.move_hero(cell, hero.id)["ok"]:
+		_orders[hero.id] = cell
+
+
+# Удерживаемые и сошедшие с дороги поблизости.
+func _close_threats(sim: BattleSim, hero: RefCounted) -> Array:
+	return sim.enemies.filter(func(e: RefCounted) -> bool:
+		if _is_ram(sim, e):
+			return false
+		if e.held_by == hero.id:
+			return true
+		return e.mode != "road" and e.pos.distance_to(hero.pos) <= SHY_RADIUS)
+
+
+# Безопасная клетка в нескольких шагах, самая далёкая от угроз.
+func _escape_cell(sim: BattleSim, hero: RefCounted, threats: Array) -> Vector2i:
+	var best := Vector2i(hero.pos.round())
+	var best_score: float = -INF
+	for y in range(sim.map.height):
+		for x in range(sim.map.width):
+			var cell := Vector2i(x, y)
+			var away: float = Vector2(cell).distance_to(hero.pos)
+			if away > 4.0 or not _is_safe(sim, cell):
+				continue
+			var near: float = INF
+			for enemy: RefCounted in threats:
+				near = minf(near, enemy.pos.distance_to(Vector2(cell)))
+			var score: float = minf(near, 4.0) - away * 0.3
+			if score > best_score + EPS:
+				best = cell
+				best_score = score
+	return best
+
+
+# Где в дальности лука больше дороги и слияние, а рядом башни. Меняется с новой башней.
+func _post_of_archer(sim: BattleSim) -> Vector2i:
+	if _post_towers == sim.towers.size():
+		return _archer_post
+	_post_towers = sim.towers.size()
+	var reach: float = sim.balance["heroes"]["archer"]["shot"]["range"]
+	var merge := Vector2(_merge_cell(sim))
+	var samples: Array[Vector2] = []
+	for lane in range(sim.map.lane_count()):
+		var dist: float = 0.25
+		while dist < sim.map.lane_length(lane):
+			samples.append(sim.map.pos_at(dist, lane))
+			dist += 0.5
+	var best_score: float = -INF
+	for y in range(sim.map.height):
+		for x in range(sim.map.width):
+			var cell := Vector2i(x, y)
+			var from := Vector2(cell)
+			if not _is_safe(sim, cell) or _tower_at(sim, cell) != null:
+				continue
+			var score: float = 6.0 if from.distance_to(merge) <= reach else 0.0
+			score -= from.distance_to(merge)
+			for sample in samples:
+				if from.distance_to(sample) <= reach:
+					score += 0.5
+			for tower: RefCounted in sim.towers:
+				if from.distance_to(Vector2(tower.cell)) <= 2.0:
+					score += 1.0
+			if score > best_score + EPS:
+				_archer_post = cell
+				best_score = score
+	return _archer_post
+
+
+# Залп по толпе, по тем, кто у ворот, или по сапёру у башни.
+func _use_volley(sim: BattleSim, hero: RefCounted) -> void:
+	if not sim.abilities.has("volley") or sim.abilities["volley"]["cooldown"] > 0.0:
+		return
+	var data: Dictionary = sim.balance["abilities"]["volley"]
+	for enemy: RefCounted in sim.enemies:
+		if enemy.pos.distance_to(hero.pos) > float(data["range"]):
+			continue
+		var count: int = 0
+		for other: RefCounted in sim.enemies:
+			if other.pos.distance_to(enemy.pos) <= float(data["radius"]):
+				count += 1
+		if count >= 3 or enemy.mode == "attack_tower" or _threat_time(sim, enemy) <= 4.0:
+			sim.use_ability("volley")
+			return
+
+
+# Клетка в радиусе ремонта самой битой башни; без повреждений — возле большинства башен.
+func _workplace(sim: BattleSim, hero: RefCounted) -> Vector2i:
+	var radius: float = sim.balance["heroes"]["engineer"]["repair"]["radius"]
+	var worst: RefCounted = null
+	for tower: RefCounted in sim.towers:
+		if tower.hp < tower.max_hp \
+				and (worst == null or tower.hp / tower.max_hp < worst.hp / worst.max_hp):
+			worst = tower
+	var best := Vector2i(hero.pos.round())
+	var best_score: float = -INF
+	for y in range(sim.map.height):
+		for x in range(sim.map.width):
+			var cell := Vector2i(x, y)
+			var from := Vector2(cell)
+			if not _is_safe(sim, cell) \
+					or (worst != null and from.distance_to(Vector2(worst.cell)) > radius):
+				continue
+			var score: float = -from.distance_to(hero.pos) * 0.1
+			for tower: RefCounted in sim.towers:
+				if from.distance_to(Vector2(tower.cell)) <= radius:
+					score += 1.0 if tower.hp >= tower.max_hp else 3.0
+			if score > best_score + EPS:
+				best = cell
+				best_score = score
+	return best
+
+
+# Разовый ремонт: когда заряд уходит почти целиком или башня вот-вот падёт.
+func _use_repair(sim: BattleSim, hero: RefCounted) -> void:
+	if not sim.abilities.has("repair") or sim.abilities["repair"]["cooldown"] > 0.0:
+		return
+	var data: Dictionary = sim.balance["abilities"]["repair"]
+	var useful: float = 0.0
+	var dying: bool = false
+	for tower: RefCounted in sim.towers:
+		if hero.pos.distance_to(Vector2(tower.cell)) > float(data["radius"]):
+			continue
+		useful += minf(float(data["amount"]), tower.max_hp - tower.hp)
+		dying = dying or tower.hp < tower.max_hp * 0.35
+	if dying or useful >= float(data["amount"]):
+		sim.use_ability("repair")
