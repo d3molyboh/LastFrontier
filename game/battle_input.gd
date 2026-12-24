@@ -28,7 +28,10 @@ const TEXT_SIZE: int = 22
 const PIN_LIFT: float = 82.0
 const INTERCEPT_STEP: float = 0.25
 const REASONS: Dictionary = {
-	"road": "здесь дорога", "wall": "стена", "gate": "ворота", "shortcut": "короткий проход",
+	"road": "здесь дорога", "not_road": "застава ставится на дорогу",
+	"road_edge": "слишком близко к краю дороги", "max_count": "уже две заставы",
+	"no_link": "с заставой не связаться", "wall": "стена", "gate": "ворота",
+	"shortcut": "короткий проход",
 	"occupied": "клетка занята", "out_of_bounds": "вне поля", "hero_dead": "Страж пал",
 	"unreachable": "туда не пройти", "water": "На воде строить нельзя",
 	"no_type": "эту башню здесь не построить", "choose_branch": "выберите ветку",
@@ -149,8 +152,9 @@ func choose_type(type: String) -> void:
 	var cell: Vector2i = main.ui_state["menu_cell"]
 	var preview: Dictionary = main.ui_state["build_preview"]
 	if preview.get("type", "") != type:
+		# У заставы I уровня дальности нет: круг не рисуется.
 		main.ui_state["build_preview"] = {"cell": cell, "type": type, "ok": false,
-			"range": main.balance["towers"][type]["levels"][0]["range"]}
+			"range": main.balance["towers"][type]["levels"][0].get("range", 0.0)}
 		_refresh_preview()
 		return
 	var result: Dictionary = main.sim.build(cell, type)
@@ -352,11 +356,19 @@ func _tap(pos: Vector2) -> void:
 		_order(pos, selected)
 		return
 	var cell: Vector2i = main.iso.cell_at(pos)
-	if main.sim.map.cell_class(cell) == "free":
+	if main.sim.map.cell_class(cell) == "free" or _road_spot(cell):
 		open_build(cell)
 	elif not menu_was_open:
 		# Тап мимо открытого меню только закрывает его.
 		_order(pos, selected)
+
+
+# Клетка дороги, где по месту можно поставить заставу: тап по ней открывает меню.
+func _road_spot(cell: Vector2i) -> bool:
+	for type: String in main.sim.mission.get("road_towers", []):
+		if main.sim.tower_system.place_reason(main.sim, cell, type) == "":
+			return true
+	return false
 
 
 # Что произойдёт, если отпустить героя в точке pos.
@@ -374,7 +386,8 @@ func _plan(pos: Vector2, hero_id: int) -> Dictionary:
 		plan["cell"] = intercept_cell(hero, enemy)
 	elif tower != null:
 		plan["cell"] = tower.cell
-		if hero_id == 0:
+		# С заставой не связываются: страж просто идёт на её клетку.
+		if hero_id == 0 and not main.sim.tower_system.on_road(main.sim, tower.type):
 			plan["kind"] = "link"
 	plan["path"] = main.sim.map.hero_path(hero.pos, plan["cell"])
 	plan["ok"] = not (plan["path"] as Array).is_empty()
@@ -401,7 +414,7 @@ func _order(pos: Vector2, hero_id: int) -> bool:
 		cell = intercept_cell(sim.heroes[hero_id], enemy)
 	elif tower != null:
 		cell = tower.cell
-		if hero_id == 0:
+		if hero_id == 0 and not sim.tower_system.on_road(sim, tower.type):
 			var linked: Dictionary = sim.link(tower.id)
 			# Уже связана: страж и так там или идёт туда.
 			if linked["reason"] == "already_linked":

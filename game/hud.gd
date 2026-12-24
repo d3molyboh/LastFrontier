@@ -321,7 +321,9 @@ func _on_event(event: Dictionary) -> void:
 		_dead_at = main.sim.hero.pos
 	if event["type"] != "tower_destroyed":
 		return
-	notice_label.text = "Башня разрушена: %s" % main.balance["towers"][event["tower_type"]]["name"]
+	var family: Dictionary = main.balance["towers"][event["tower_type"]]
+	notice_label.text = "Застава разрушена" if family.get("on_road", false) \
+		else "Башня разрушена: %s" % family["name"]
 	_notice_cell = Vector2(event["cell"] as Vector2i)
 	_notice_left = NOTICE_TIME
 	notice.reset_size()

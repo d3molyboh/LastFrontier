@@ -50,6 +50,9 @@ class Enemy extends RefCounted:
 	var taunt_left: float = 0.0
 	var slow_left: float = 0.0
 	var slow_factor: float = 1.0
+	# Оглушение заставой: сколько ещё стоять и id застав, что уже оглушали.
+	var stun_left: float = 0.0
+	var stunned_by: Array[int] = []
 	var phase: int = 1
 	# До следующего удара тарана по воротам.
 	var gate_cd: float = 0.0

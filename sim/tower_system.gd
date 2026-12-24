@@ -6,7 +6,6 @@ const Abilities = preload("res://sim/abilities.gd")
 const EnemyAi = preload("res://sim/enemy_ai.gd")
 
 const EPS: float = 0.000001
-const LEVELS: int = 5
 
 
 class Tower extends RefCounted:
@@ -14,7 +13,7 @@ class Tower extends RefCounted:
 	var cell: Vector2i
 	var type: String = "crossbow"
 	var level: int = 1
-	# Ветка V уровня.
+	# Ветка последнего уровня (у башен — V).
 	var branch: String = ""
 	var hp: float = 0.0
 	var max_hp: float = 0.0
@@ -34,8 +33,11 @@ var _next_zone_id: int = 1
 func can_build(sim: RefCounted, cell: Vector2i, type: String = "crossbow") -> Dictionary:
 	if sim.phase == "finished":
 		return _fail("finished")
-	if not type in sim.mission["towers"] or not sim.balance["towers"].has(type):
+	var allowed: bool = type in sim.mission["towers"] or type in sim.mission.get("road_towers", [])
+	if not allowed or not sim.balance["towers"].has(type):
 		return _fail("no_type")
+	if on_road(sim, type):
+		return _can_build_on_road(sim, cell, type)
 	var cell_class: String = sim.map.cell_class(cell)
 	if cell_class != "free":
 		return _fail(cell_class)
@@ -43,6 +45,53 @@ func can_build(sim: RefCounted, cell: Vector2i, type: String = "crossbow") -> Di
 		if tower.cell == cell:
 			return _fail("occupied")
 	return _check_gold(sim, int(sim.balance["towers"][type]["levels"][0]["cost"]))
+
+
+# Дорожная постройка (застава): место, затем лимит и золото.
+func _can_build_on_road(sim: RefCounted, cell: Vector2i, type: String) -> Dictionary:
+	var reason: String = place_reason(sim, cell, type)
+	if reason != "":
+		return _fail(reason)
+	var family: Dictionary = sim.balance["towers"][type]
+	if count(sim, type) >= int(family["max_count"]):
+		return _fail("max_count")
+	return _check_gold(sim, int(family["levels"][0]["cost"]))
+
+
+# Годится ли клетка дороге-постройке по месту: "", "not_road", "road_edge" или "occupied".
+func place_reason(sim: RefCounted, cell: Vector2i, type: String) -> String:
+	if sim.map.cell_class(cell) != "road":
+		return "not_road"
+	var edge: float = sim.balance["towers"][type]["edge"]
+	for lane in range(sim.map.lane_count()):
+		var at: float = sim.map.cell_dist(cell, lane)
+		if at >= 0.0 and (at < edge - EPS or sim.map.lane_length(lane) - at < edge - EPS):
+			return "road_edge"
+	for tower: Tower in sim.towers:
+		if tower.cell == cell:
+			return "occupied"
+	return ""
+
+
+func on_road(sim: RefCounted, type: String) -> bool:
+	return sim.balance["towers"][type].get("on_road", false)
+
+
+func count(sim: RefCounted, type: String) -> int:
+	var result: int = 0
+	for tower: Tower in sim.towers:
+		if tower.type == type:
+			result += 1
+	return result
+
+
+# Предел уровня: уровни семейства, плюс ветка, если есть, и не выше предела миссии.
+func level_cap(sim: RefCounted, type: String) -> int:
+	var family: Dictionary = sim.balance["towers"][type]
+	var levels: int = (family["levels"] as Array).size()
+	if not (family["branches"] as Dictionary).is_empty():
+		levels += 1
+	return mini(levels, int(sim.mission["max_level"]))
 
 
 func build(sim: RefCounted, cell: Vector2i, type: String = "crossbow") -> Dictionary:
@@ -66,17 +115,17 @@ func build(sim: RefCounted, cell: Vector2i, type: String = "crossbow") -> Dictio
 # Строка баланса текущего уровня.
 func tower_stats(sim: RefCounted, tower: Tower) -> Dictionary:
 	var family: Dictionary = sim.balance["towers"][tower.type]
-	if tower.level >= LEVELS:
+	if tower.level > (family["levels"] as Array).size():
 		return family["branches"][tower.branch]
 	return family["levels"][tower.level - 1]
 
 
 # Цена следующего уровня; -1, если это предел.
 func next_cost(sim: RefCounted, tower: Tower) -> int:
-	if tower.level >= mini(LEVELS, int(sim.mission["max_level"])):
+	if tower.level >= level_cap(sim, tower.type):
 		return -1
 	var family: Dictionary = sim.balance["towers"][tower.type]
-	if tower.level < LEVELS - 1:
+	if tower.level < (family["levels"] as Array).size():
 		return int(family["levels"][tower.level]["cost"])
 	var cheapest: int = -1
 	for row: Dictionary in family["branches"].values():
@@ -94,8 +143,9 @@ func can_upgrade(sim: RefCounted, tower_id: int, branch: String = "") -> Diction
 	var cost: int = next_cost(sim, tower)
 	if cost < 0:
 		return _fail("max_level")
-	if tower.level == LEVELS - 1:
-		var branches: Dictionary = sim.balance["towers"][tower.type]["branches"]
+	var family: Dictionary = sim.balance["towers"][tower.type]
+	if tower.level == (family["levels"] as Array).size():
+		var branches: Dictionary = family["branches"]
 		if not branches.has(branch):
 			return _fail("choose_branch")
 		cost = branches[branch]["cost"]
@@ -109,7 +159,7 @@ func upgrade(sim: RefCounted, tower_id: int, branch: String = "") -> Dictionary:
 	var tower: Tower = find(sim, tower_id)
 	var cost: int = next_cost(sim, tower)
 	tower.level += 1
-	if tower.level == LEVELS:
+	if tower.level > (sim.balance["towers"][tower.type]["levels"] as Array).size():
 		tower.branch = branch
 		cost = tower_stats(sim, tower)["cost"]
 	sim.gold -= cost
@@ -125,7 +175,9 @@ func settle(sim: RefCounted) -> void:
 		if tower.hp > EPS:
 			continue
 		sim.towers.erase(tower)
-		sim.towers_lost += 1
+		# Потеря заставы цель «не потерять ни одной башни» не срывает.
+		if not on_road(sim, tower.type):
+			sim.towers_lost += 1
 		if sim.link_target_id == tower.id:
 			_drop_link(sim)
 		sim.emit_event("tower_destroyed", {
@@ -141,8 +193,9 @@ func link(sim: RefCounted, tower_id: int) -> Dictionary:
 	var tower: Tower = find(sim, tower_id)
 	if tower == null:
 		return _fail("no_tower")
-	if sim.link_target_id == tower_id:
-		return _fail("already_linked")
+	# С заставой не связываются.
+	if on_road(sim, tower.type) or sim.link_target_id == tower_id:
+		return _fail("no_link" if on_road(sim, tower.type) else "already_linked")
 	# Стоящий в радиусе страж остаётся на месте.
 	if sim.hero.moving or not _in_link_radius(sim, sim.hero.pos, tower):
 		var cell: Vector2i = _link_cell(sim, tower)
@@ -198,6 +251,9 @@ func queue_zones(sim: RefCounted, dt: float, queue: Array[Dictionary]) -> void:
 func queue_shots(sim: RefCounted, dt: float, queue: Array[Dictionary]) -> void:
 	for tower: Tower in sim.towers:
 		var data: Dictionary = tower_stats(sim, tower)
+		# Застава I уровня не бьёт.
+		if not data.has("damage"):
+			continue
 		_continue_burst(sim, tower, data, dt, queue)
 		# Ноль — башня готова и ждёт цель: простой не копит выстрелы.
 		var counting: bool = tower.cooldown > 0.0
@@ -258,6 +314,9 @@ func _shoot(sim: RefCounted, tower: Tower, targets: Array[RefCounted], data: Dic
 	}
 	var hit: Dictionary = {"target": "enemy", "amount": float(data["damage"]), "physical": true}
 	match tower.type:
+		"barrier":
+			# Обычный физический удар по каждой из targets целей.
+			pass
 		"crossbow":
 			if linked:
 				# Один враг получает не больше одного болта залпа.

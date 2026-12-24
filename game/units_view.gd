@@ -22,6 +22,13 @@ const DEBRIS_TIME: float = 1.1
 const CORPSE_TIME: float = 0.9
 const RING_TIME: float = 0.45
 const SPARK_TIME: float = 0.7
+# Выпад кольев заставы.
+const STAB_TIME: float = 0.2
+# Створка открыта, пока отпущенный враг не отошёл дальше (клетки).
+const OPEN_REACH: float = 0.75
+# Половина ширины створок заставы (клетки) и высота столбов (пиксели).
+const BARRIER_HALF: float = 0.45
+const BARRIER_HEIGHT: float = 34.0
 # Путь (в клетках) на один цикл шага: ноги не скользят.
 const STRIDE: Dictionary = {
 	"guardian": 1.0, "archer": 0.9, "engineer": 0.85,
@@ -74,6 +81,7 @@ var _lobs: Array[Dictionary] = []
 var _debris: Array[Dictionary] = []
 var _corpses: Array[Dictionary] = []
 var _rings: Array[Dictionary] = []  # залп
+var _stabs: Array[Dictionary] = []
 var _sparks: Dictionary = {}  # id башни → остаток вспышки ремонта
 var _clock: float = 0.0
 var _sprites: Sprites
@@ -104,7 +112,7 @@ func reset() -> void:
 	for store: Dictionary in [_prev, _last_pos, _cooldowns, _walked, _stride, _dirs, _offsets,
 			_targets, _shown_at, _attack, _flash, _tower_flash, _recoil, _aim, _turret, _sparks]:
 		store.clear()
-	for effects: Array[Dictionary] in [_tracers, _lobs, _debris, _corpses, _rings]:
+	for effects: Array[Dictionary] in [_tracers, _lobs, _debris, _corpses, _rings, _stabs]:
 		effects.clear()
 	queue_redraw()
 
@@ -150,7 +158,7 @@ func advance(delta: float) -> void:
 			timers[key] -= delta
 			if timers[key] <= 0.0:
 				timers.erase(key)
-	for effects: Array[Dictionary] in [_tracers, _lobs, _debris, _corpses, _rings]:
+	for effects: Array[Dictionary] in [_tracers, _lobs, _debris, _corpses, _rings, _stabs]:
 		for effect: Dictionary in effects:
 			effect["left"] -= delta
 	var alive: Callable = func(effect: Dictionary) -> bool: return effect["left"] > 0.0
@@ -159,6 +167,7 @@ func advance(delta: float) -> void:
 	_debris = _debris.filter(alive)
 	_corpses = _corpses.filter(alive)
 	_rings = _rings.filter(alive)
+	_stabs = _stabs.filter(alive)
 	for id: int in _targets:
 		var current: Vector2 = _offsets.get(id, Vector2.ZERO)
 		_offsets[id] = current.move_toward(_targets[id], delta * OFFSET_SPEED)
@@ -224,6 +233,12 @@ func _on_shot(event: Dictionary) -> void:
 	var id: int = event["tower_id"]
 	var from: Vector2 = event["from"]
 	var to: Vector2 = event["to"]
+	# Застава не стреляет болтом: короткий выпад кольев и вспышка у цели.
+	if event["tower_type"] == "barrier":
+		for target: int in event["target_ids"]:
+			var enemy: RefCounted = main.sim.find_enemy(target)
+			_stabs.append({"from": from, "to": enemy.pos if enemy != null else to, "left": STAB_TIME})
+		return
 	_aim[id] = to
 	_recoil[id] = RECOIL_TIME
 	var lift: float = _muzzle(main.sim.find_tower(id))
@@ -358,10 +373,12 @@ func _draw() -> void:
 	_draw_tracers()
 	_draw_lobs()
 	_draw_rings()
+	_draw_stabs()
 	_draw_debris()
 	_draw_smoke()
 	for bar: Dictionary in bars:
 		_draw_bar(bar)
+	_draw_stars()
 	for tower: RefCounted in sim.towers:
 		if tower.hp < tower.max_hp:
 			_draw_tower_bar(tower)
@@ -452,6 +469,9 @@ func _draw_tower(_canvas: CanvasItem, tower: RefCounted) -> void:
 	var iso: RefCounted = main.iso
 	var cell := Vector2(tower.cell)
 	var base: Vector2 = iso.to_screen(cell)
+	if _on_road(tower):
+		_draw_barrier(tower)
+		return
 	if not _aim.has(tower.id):
 		# До первого выстрела башня смотрит на дорогу.
 		var near: Dictionary = main.sim.map.nearest_on_lane(cell, 0)
@@ -464,6 +484,87 @@ func _draw_tower(_canvas: CanvasItem, tower: RefCounted) -> void:
 	_sprites.draw(self, _tower_key(tower, "base"), base, iso.zoom, 0, 0, tint)
 	_sprites.draw(self, weapon, base, iso.zoom, _turret[tower.id],
 		_sprites.column(weapon, "attack" if firing else "aim"), tint)
+
+
+func _on_road(tower: RefCounted) -> bool:
+	return main.sim.tower_system.on_road(main.sim, tower.type)
+
+
+# Направление дороги у клетки заставы: по входящему отрезку первой линии через неё.
+func _road_dir(cell: Vector2i) -> Vector2:
+	var map: RefCounted = main.sim.map
+	for lane in range(map.lane_count()):
+		var at: float = map.cell_dist(cell, lane)
+		if at >= 0.0:
+			return (map.pos_at(at, lane) - map.pos_at(at - 0.3, lane)).normalized()
+	return Vector2.RIGHT
+
+
+# Рядом проходит враг, которого эта застава уже отпустила.
+func _barrier_open(tower: RefCounted) -> bool:
+	return main.sim.enemies.any(func(enemy: RefCounted) -> bool:
+		return tower.id in enemy.stunned_by and enemy.stun_left <= 0.0 and not enemy.held \
+			and enemy.pos.distance_to(Vector2(tower.cell)) <= OPEN_REACH)
+
+
+# Один спрайт towers/barrier_<уровень>_<x|y>; без него — фигура кодом.
+func _draw_barrier(tower: RefCounted) -> void:
+	var iso: RefCounted = main.iso
+	var cell := Vector2(tower.cell)
+	var base: Vector2 = iso.to_screen(cell)
+	var dir: Vector2 = _road_dir(tower.cell)
+	var along_x: bool = absf(dir.x) >= absf(dir.y)
+	var key: String = "towers/barrier_%d_%s" % [tower.level, "x" if along_x else "y"]
+	var open: bool = _barrier_open(tower)
+	var tint: Color = Color(1.6, 0.85, 0.75) if _tower_flash.has(tower.id) else Color.WHITE
+	if _sprites.draw(self, key, base, iso.zoom, 0,
+			_sprites.column(key, "open" if open else "closed"), tint):
+		return
+	var across: Vector2 = Vector2(0, 1) if along_x else Vector2(1, 0)
+	draw_set_transform(base, 0.0, Vector2.ONE * iso.zoom)
+	_tint = tint
+	_barrier(self, tower.level, (iso.to_screen(cell + across * BARRIER_HALF) - base) / iso.zoom,
+		(iso.to_screen(cell + dir * BARRIER_HALF) - base) / iso.zoom, open)
+	_tint = Color.WHITE
+
+
+# Над оглушённым врагом кружатся три звёздочки.
+func _draw_stars() -> void:
+	var iso: RefCounted = main.iso
+	for enemy: RefCounted in main.sim.enemies:
+		if enemy.stun_left <= 0.0:
+			continue
+		var height: float = HEIGHTS.get(enemy.type, 1.0) * UNIT_PX + 28.0
+		var head: Vector2 = iso.to_screen(enemy_anchor(enemy), height)
+		for i in range(3):
+			var angle: float = _clock * 5.0 + i * TAU / 3.0
+			var at: Vector2 = head + Vector2(cos(angle) * 14.0, sin(angle) * 6.0) * iso.zoom
+			var points := PackedVector2Array()
+			for k in range(10):
+				var r: float = (5.5 if k % 2 == 0 else 2.4) * iso.zoom
+				points.append(at + Vector2.from_angle(k * TAU / 10.0 - PI * 0.5) * r)
+			draw_colored_polygon(points, Color("ffe36a"))
+			points.append(points[0])
+			draw_polyline(points, OUTLINE, 1.2, true)
+
+
+# Удар заставы: колья выскакивают к цели и тут же уходят назад.
+func _draw_stabs() -> void:
+	var iso: RefCounted = main.iso
+	for stab: Dictionary in _stabs:
+		var share: float = stab["left"] / STAB_TIME
+		var from: Vector2 = iso.to_screen(stab["from"], 18.0)
+		var to: Vector2 = iso.to_screen(stab["to"], 24.0)
+		var dir: Vector2 = from.direction_to(to)
+		var side: Vector2 = dir.orthogonal() * 8.0 * iso.zoom
+		var tip: Vector2 = from.lerp(to, sin(share * PI) * 0.75)
+		for i: int in [-1, 0, 1]:
+			var start: Vector2 = from + side * i
+			var end: Vector2 = tip + side * i * 0.5
+			draw_line(start, end, OUTLINE, 5.0 * iso.zoom, true)
+			draw_line(start, end, Color("c99a64"), 2.5 * iso.zoom, true)
+			draw_line(end - dir * 6.0 * iso.zoom, end, Color("dfe4ea"), 2.5 * iso.zoom, true)
+		_sprites.blob(self, to, Vector2.ONE * 14.0 * iso.zoom, Color(1.0, 0.93, 0.65, share))
 
 
 # Уровень: табличка с ромбиками у подножия.
@@ -889,6 +990,8 @@ func _draw_bar(bar: Dictionary) -> void:
 
 # Высота верха башни над землёй.
 func _tower_top(tower: RefCounted) -> float:
+	if _on_road(tower):
+		return BARRIER_HEIGHT + 18.0
 	return _muzzle(tower) + 32.0
 
 
@@ -1223,6 +1326,30 @@ static func draw_tower_figure(c: CanvasItem, type: String, level: int, branch: S
 			_tower_ballista(c, level, branch, dir, recoil, lift)
 		"catapult":
 			_tower_catapult(c, level, branch, dir, recoil, lift)
+		"barrier":
+			# Значок: ворота поперёк дороги.
+			_barrier(c, level, Vector2(26, -13), Vector2(26, 13), false)
+
+
+# Два столба и створка с кольями. across — половина ширины на экране, along — ход врагов.
+static func _barrier(c: CanvasItem, level: int, across: Vector2, along: Vector2,
+		open: bool) -> void:
+	var up := Vector2(0.0, -BARRIER_HEIGHT)
+	var left: Vector2 = -across
+	var right: Vector2 = across
+	# Открытая створка повёрнута вдоль дороги у дальнего столба.
+	var leaf: Vector2 = left + along * 1.6 if open else right
+	for share: float in [0.35, 0.65]:
+		_limb(c, left + up * share, leaf + up * share, 4.0, IRON if level >= 3 else WOOD)
+	var stakes: int = 4 + level
+	for i in range(1, stakes):
+		var foot: Vector2 = left.lerp(leaf, float(i) / stakes)
+		_limb(c, foot, foot + up * 0.75, 4.0, WOOD)
+		_poly(c, [foot + up * 0.75 + Vector2(-3, 0), foot + up * 0.75 + Vector2(3, 0),
+			foot + up * 0.95], STEEL)
+	for post: Vector2 in [left, right]:
+		_limb(c, post, post + up, 8.0, WOOD)
+		_disc(c, post + up, 4.0 + level, STEEL if level >= 2 else IRON)
 
 
 static func _stone_platform(c: CanvasItem) -> void:

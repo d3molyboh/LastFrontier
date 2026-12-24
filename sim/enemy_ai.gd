@@ -8,6 +8,8 @@ const BattleMap = preload("res://sim/battle_map.gd")
 const EPS: float = 0.000001
 # Сапёр встаёт в этом расстоянии от башни.
 const SIEGE_REACH: float = 1.0
+# Оглушённый встаёт на столько не доходя клетки заставы.
+const STUN_GAP: float = 0.4
 
 
 static func unstoppable(sim: RefCounted, enemy: Units.Enemy) -> bool:
@@ -31,6 +33,12 @@ static func remaining(sim: RefCounted, enemy: Units.Enemy) -> float:
 
 static func move_all(sim: RefCounted, dt: float, queue: Array[Dictionary]) -> void:
 	for enemy: Units.Enemy in sim.enemies.duplicate():
+		# Оглушённый не идёт и не ищет башню; замедление и «Вызов» отсчитываются.
+		if enemy.stun_left > EPS:
+			enemy.slow_left = maxf(0.0, enemy.slow_left - dt)
+			if enemy.mode == "taunt":
+				enemy.taunt_left -= dt
+			continue
 		if enemy.mode == "taunt" and enemy.taunt_left <= EPS:
 			resume(sim, enemy)
 		var step: float = speed(sim, enemy) * dt
@@ -55,8 +63,44 @@ static func move_all(sim: RefCounted, dt: float, queue: Array[Dictionary]) -> vo
 				_move_return(sim, enemy, step)
 
 
+# Конец шага: время оглушения идёт и при удержании.
+static func tick_stun(sim: RefCounted, dt: float) -> void:
+	for enemy: Units.Enemy in sim.enemies:
+		if enemy.stun_left > 0.0:
+			enemy.stun_left = enemy.stun_left - dt if enemy.stun_left - dt > EPS else 0.0
+
+
+# Первая по пути застава, до точки которой доходит шаг, останавливает и оглушает.
+# Остаток шага теряется. false — застав на отрезке нет.
+static func _stop_at_barrier(sim: RefCounted, enemy: Units.Enemy, step: float) -> bool:
+	var best: RefCounted = null
+	var best_point: float = INF
+	for tower: RefCounted in sim.towers:
+		if not sim.tower_system.on_road(sim, tower.type) or tower.id in enemy.stunned_by:
+			continue
+		var at: float = sim.map.cell_dist(tower.cell, enemy.lane)
+		var point: float = at - STUN_GAP
+		# Уже прошедший точку (например, до постройки) не оглушается.
+		if at >= 0.0 and point >= enemy.dist - EPS and point <= enemy.dist + step + EPS \
+				and point < best_point:
+			best = tower
+			best_point = point
+	if best == null:
+		return false
+	var time: float = sim.tower_stats(best)["stun"]
+	enemy.dist = best_point
+	enemy.pos = sim.map.pos_at(enemy.dist, enemy.lane)
+	enemy.stunned_by.append(best.id)
+	# Лишний шаг снимет tick_stun в конце этого же шага: стоять ровно time секунд.
+	enemy.stun_left = time + sim.DT
+	sim.emit_event("stunned", {"id": enemy.id, "tower_id": best.id, "time": time})
+	return true
+
+
 static func _move_road(sim: RefCounted, enemy: Units.Enemy, step: float,
 		queue: Array[Dictionary]) -> void:
+	if _stop_at_barrier(sim, enemy, step):
+		return
 	enemy.dist += step
 	enemy.pos = sim.map.pos_at(enemy.dist, enemy.lane)
 	if enemy.dist >= sim.map.lane_length(enemy.lane) - EPS:
@@ -71,12 +115,25 @@ static func _move_ram(sim: RefCounted, enemy: Units.Enemy, step: float, dt: floa
 	var length: float = sim.map.lane_length(enemy.lane)
 	enemy.gate_cd = maxf(0.0, enemy.gate_cd - dt)
 	if enemy.dist < length - EPS:
+		_smash_barriers(sim, enemy, step, queue)
 		enemy.dist = minf(length, enemy.dist + step)
 		enemy.pos = sim.map.pos_at(enemy.dist, enemy.lane)
 	if enemy.dist >= length - EPS and enemy.gate_cd <= EPS:
 		var data: Dictionary = sim.balance["enemies"][enemy.type]
 		queue.append({"target": "gate", "id": 0, "amount": float(data["gate_damage"]), "physical": false})
 		enemy.gate_cd = data["gate_interval"]
+
+
+# Таран сносит заставу, до клетки которой доходит; оставшуюся позади не трогает.
+static func _smash_barriers(sim: RefCounted, enemy: Units.Enemy, step: float,
+		queue: Array[Dictionary]) -> void:
+	for tower: RefCounted in sim.towers:
+		if not sim.tower_system.on_road(sim, tower.type):
+			continue
+		var at: float = sim.map.cell_dist(tower.cell, enemy.lane)
+		if at >= enemy.dist - EPS and at <= enemy.dist + step + EPS:
+			queue.append({"target": "tower", "id": tower.id, "amount": tower.max_hp,
+				"physical": false})
 
 
 static func _think_sapper(sim: RefCounted, enemy: Units.Enemy) -> void:
@@ -194,7 +251,7 @@ static func _track(sim: RefCounted, enemy: Units.Enemy) -> void:
 static func queue_attacks(sim: RefCounted, dt: float, queue: Array[Dictionary]) -> void:
 	for enemy: Units.Enemy in sim.enemies:
 		enemy.attack_cd = maxf(0.0, enemy.attack_cd - dt)
-		if unstoppable(sim, enemy) or enemy.attack_cd > EPS:
+		if unstoppable(sim, enemy) or enemy.attack_cd > EPS or enemy.stun_left > EPS:
 			continue
 		var data: Dictionary = sim.balance["enemies"][enemy.type]
 		var taunting: bool = enemy.mode == "taunt" and sim.hero.alive \

@@ -108,8 +108,9 @@ func test_tower_tap_and_move_still_work() -> void:
 	assert_eq(_selected(), 0)
 	main.battle_input.close_card()
 	await _frames(2)
-	# Дорога без выбора — идёт активный герой.
+	# Дорога без выбора: меню заставы, «сюда» ведёт активного героя.
 	await _tap(_at(Vector2i(7, 3)))
+	await _tap(main.field_menu.here_button.get_global_rect().get_center())
 	assert_eq(_target(0), Vector2(7, 3))
 	# Герой в клетке башни ловится раньше башни.
 	main.sim.heroes[1].pos = Vector2(5, 3)
@@ -133,6 +134,7 @@ func test_selection_passes_on_death_and_resets_on_restart() -> void:
 	assert_eq(_selected(), 2)
 	assert_false(main.ui_state["armed"])
 	await _tap(_at(Vector2i(7, 3)))
+	await _tap(main.field_menu.here_button.get_global_rect().get_center())
 	assert_eq(_target(2), Vector2(7, 3))
 	main.restart()
 	await _frames(2)

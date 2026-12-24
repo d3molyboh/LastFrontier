@@ -134,6 +134,18 @@
 					"note": "Большая область сразу, без горения"
 				}
 			}
+		},
+		"barrier": {
+			"name": "Застава",
+			"on_road": true,
+			"max_count": 2,
+			"edge": 1.5,
+			"levels": [
+				{"cost": 40, "hp": 160, "stun": 2.0},
+				{"cost": 40, "hp": 220, "stun": 2.3, "damage": 16, "range": 1.4, "rate": 1.0, "targets": 3},
+				{"cost": 70, "hp": 300, "stun": 2.6, "damage": 24, "range": 1.5, "rate": 1.2, "targets": 4}
+			],
+			"branches": {}
 		}
 	},
 	"items": {
@@ -158,6 +170,7 @@
 			"gate_hp": 10,
 			"prep_time": 6.0,
 			"towers": ["crossbow"],
+			"road_towers": ["barrier"],
 			"max_level": 2,
 			"abilities": false,
 			"goal": {"type": "gate_hp", "min": 8, "text": "Сохранить не меньше 8 HP ворот"},
@@ -189,6 +202,7 @@
 			"gate_hp": 10,
 			"prep_time": 12.0,
 			"towers": ["crossbow", "ballista", "catapult"],
+			"road_towers": ["barrier"],
 			"max_level": 5,
 			"abilities": true,
 			"goal": {"type": "no_tower_lost", "text": "Не потерять ни одной башни"},
@@ -290,6 +304,7 @@
 			"gate_hp": 10,
 			"prep_time": 12.0,
 			"towers": ["crossbow", "ballista", "catapult"],
+			"road_towers": ["barrier"],
 			"max_level": 5,
 			"abilities": true,
 			"goal": {"type": "no_tower_lost", "text": "Не потерять ни одной башни"},
@@ -392,6 +407,7 @@
 			"gate_hp": 10,
 			"prep_time": 12.0,
 			"towers": ["crossbow", "ballista", "catapult"],
+			"road_towers": ["barrier"],
 			"max_level": 5,
 			"abilities": true,
 			"goal": null,

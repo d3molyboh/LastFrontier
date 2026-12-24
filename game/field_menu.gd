@@ -8,7 +8,7 @@ const HeroBar = preload("res://game/hero_bar.gd")
 
 const ROMAN: Array[String] = ["I", "II", "III", "IV", "V"]
 const SHORT_NAMES: Dictionary = {
-	"crossbow": "Арбалет", "ballista": "Баллиста", "catapult": "Катапульта",
+	"crossbow": "Арбалет", "ballista": "Баллиста", "catapult": "Катапульта", "barrier": "Застава",
 }
 const TEXT_SIZE: int = 20
 const TITLE_SIZE: int = 24
@@ -44,6 +44,8 @@ class RoundButton extends Button:
 	var hero_type: String = "guardian"
 	var price: int = 0
 	var affordable: bool = true
+	# Вместо цены, когда построить больше нельзя («2 из 2»); кнопка серая.
+	var note: String = ""
 	# Выбрана: следующий тап строит.
 	var chosen: bool = false
 
@@ -59,9 +61,11 @@ class RoundButton extends Button:
 	func _has_point(point: Vector2) -> bool:
 		return point.distance_to(size * 0.5) <= size.x * 0.5
 
-	func show_state(p_price: int, p_affordable: bool, p_chosen: bool, p_hero: String) -> void:
+	func show_state(p_price: int, p_affordable: bool, p_chosen: bool, p_hero: String,
+			p_note: String = "") -> void:
 		if price != p_price or affordable != p_affordable or chosen != p_chosen \
-				or hero_type != p_hero:
+				or hero_type != p_hero or note != p_note:
+			note = p_note
 			price = p_price
 			affordable = p_affordable
 			chosen = p_chosen
@@ -79,7 +83,7 @@ class RoundButton extends Button:
 			HeroBar.portrait(self, hero_type, Rect2(c - Vector2(27, 37), Vector2(54, 54)))
 			_text("сюда", size.y - 11.0, TEXT_SIZE, UiTheme.TEXT)
 			return
-		if chosen and affordable:
+		if chosen and affordable and note == "":
 			# Галочка: второй тап строит.
 			var check := PackedVector2Array([c + Vector2(-20, -16), c + Vector2(-6, -2),
 				c + Vector2(22, -30)])
@@ -87,7 +91,10 @@ class RoundButton extends Button:
 			draw_polyline(check, Color("b9f59a"), 7.0, true)
 		else:
 			FieldIcons.tower(self, type, Rect2(c - Vector2(27, 38), Vector2(54, 54)),
-				Color.WHITE if affordable else Color(0.55, 0.55, 0.6))
+				Color.WHITE if affordable and note == "" else Color(0.55, 0.55, 0.6))
+		if note != "":
+			_text(note, size.y - 11.0, TEXT_SIZE, UiTheme.TEXT_DIM)
+			return
 		_text(str(price), size.y - 10.0, PRICE_SIZE, UiTheme.GOLD if affordable else BAD)
 
 	func _text(text_value: String, baseline: float, font_size: int, color: Color) -> void:
@@ -101,6 +108,8 @@ class RoundButton extends Button:
 var main: Node
 # Меню стройки: тип → кнопка, «сюда» и две строки о выбранной башне.
 var build_buttons: Dictionary = {}
+# Кнопки меню на дороге: застава.
+var road_buttons: Dictionary = {}
 var here_button: RoundButton
 var info: PanelContainer
 var info_title: Label
@@ -139,17 +148,30 @@ func setup(p_main: Node) -> void:
 
 func _build_ring() -> void:
 	for type: String in _types:
-		var button := RoundButton.new(type)
-		button.pressed.connect(func() -> void:
-			main.battle_input.choose_type(type)
-			_refresh())
-		add_child(button)
-		build_buttons[type] = button
+		build_buttons[type] = _type_button(type)
+	for type: String in main.balance["missions"][main.mission_id].get("road_towers", []):
+		road_buttons[type] = _type_button(type)
 	here_button = RoundButton.new("")
 	here_button.pressed.connect(func() -> void:
 		main.battle_input.move_here()
 		_refresh())
 	add_child(here_button)
+
+
+func _type_button(type: String) -> RoundButton:
+	var button := RoundButton.new(type)
+	button.pressed.connect(func() -> void:
+		main.battle_input.choose_type(type)
+		_refresh())
+	add_child(button)
+	return button
+
+
+# Кнопки кольца вокруг клетки: на дороге — застава, на траве — башни; затем «сюда».
+func ring_buttons(cell: Vector2i) -> Array:
+	var on_road: bool = main.sim.map.cell_class(cell) == "road"
+	var family: Dictionary = road_buttons if on_road else build_buttons
+	return family.values() + [here_button]
 
 
 func _panel() -> PanelContainer:
@@ -260,8 +282,9 @@ func _refresh() -> void:
 	var cell: Variant = main.ui_state["menu_cell"]
 	var building: bool = alive and tower == null and cell != null
 	card.visible = alive and tower != null
-	for button: RoundButton in build_buttons.values() + [here_button]:
-		button.visible = building
+	var shown: Array = ring_buttons(cell) if building else []
+	for button: RoundButton in build_buttons.values() + road_buttons.values() + [here_button]:
+		button.visible = button in shown
 	info.visible = building and not (main.ui_state["build_preview"] as Dictionary).is_empty()
 	if building:
 		_fill_ring()
@@ -284,18 +307,35 @@ func _hero() -> RefCounted:
 func _fill_ring() -> void:
 	var preview: Dictionary = main.ui_state["build_preview"]
 	var chosen: String = preview.get("type", "")
-	for type: String in build_buttons:
-		var cost: int = main.battle_input.build_cost(type)
-		build_buttons[type].show_state(cost, cost <= int(main.sim.gold), chosen == type, "")
+	for button: RoundButton in build_buttons.values() + road_buttons.values():
+		var cost: int = main.battle_input.build_cost(button.type)
+		button.show_state(cost, cost <= int(main.sim.gold), chosen == button.type, "",
+			_full_note(button.type))
 	here_button.show_state(0, true, false, _hero().type)
 	if chosen == "":
 		return
 	var row: Dictionary = main.balance["towers"][chosen]["levels"][0]
 	var missing: int = int(row["cost"]) - int(main.sim.gold)
-	info_title.text = "%s · дальность %s" % [SHORT_NAMES[chosen], _number(row["range"])]
-	info_stats.text = "Урон %s, выстр./с %s\n%s" % [_number(row["damage"]), _number(row["rate"]),
-		"Не хватает %d" % missing if missing > 0 else "Нажмите ещё раз: построить"]
-	info_stats.add_theme_color_override("font_color", BAD if missing > 0 else UiTheme.TEXT)
+	var full: bool = _full_note(chosen) != ""
+	var verdict: String = "Не хватает %d" % missing if missing > 0 else "Нажмите ещё раз: построить"
+	if full:
+		verdict = "Уже две заставы"
+	if row.has("stun"):
+		info_title.text = SHORT_NAMES[chosen]
+		info_stats.text = "Оглушает на %s с\n%s" % [_number(row["stun"]), verdict]
+	else:
+		info_title.text = "%s · дальность %s" % [SHORT_NAMES[chosen], _number(row["range"])]
+		info_stats.text = "Урон %s, выстр./с %s\n%s" % [_number(row["damage"]),
+			_number(row["rate"]), verdict]
+	info_stats.add_theme_color_override("font_color",
+		BAD if missing > 0 or full else UiTheme.TEXT)
+
+
+# «2 из 2», если построек этого типа уже предел; иначе пусто.
+func _full_note(type: String) -> String:
+	var limit: int = main.balance["towers"][type].get("max_count", 0)
+	var built: int = main.sim.tower_system.count(main.sim, type)
+	return "%d из %d" % [built, limit] if limit > 0 and built >= limit else ""
 
 
 # Поле вьюпорта без безопасных отступов.
@@ -339,12 +379,13 @@ func _penalty(rect: Rect2, busy: Array[Rect2]) -> float:
 
 # Кнопки по дуге вокруг клетки; дуга смотрит туда, где есть место (сначала вверх).
 func _place_ring(cell: Vector2i) -> void:
-	var key: String = str([cell, _area(), main.hud.wave_panel.visible])
+	# Постройка на дороге меняет набор кнопок.
+	var buttons: Array = ring_buttons(cell)
+	var key: String = str([cell, _area(), main.hud.wave_panel.visible, buttons.size()])
 	if key != _ring_key:
 		_ring_key = key
 		_info_key = ""
 		_ring = _arrange(cell)
-	var buttons: Array = build_buttons.values() + [here_button]
 	for i in range(buttons.size()):
 		buttons[i].position = _ring[i].position
 	if info.visible:
@@ -353,7 +394,7 @@ func _place_ring(cell: Vector2i) -> void:
 
 func _arrange(cell: Vector2i) -> Array[Rect2]:
 	var center: Vector2 = main.iso.to_screen(Vector2(cell))
-	var buttons: Array = build_buttons.values() + [here_button]
+	var buttons: Array = ring_buttons(cell)
 	var busy: Array[Rect2] = _busy_rects()
 	var heroes: Array[Rect2] = _hero_rects()
 	var area: Rect2 = _area()
@@ -463,13 +504,25 @@ func _stat(title: String, now: Dictionary, next: Dictionary, key: String) -> Str
 	return text
 
 
+# То же для параметра, которого на уровне может не быть: «Урон нет → 8».
+func _road_stat(title: String, now: Dictionary, next: Dictionary, key: String,
+		unit: String = "") -> String:
+	var value: String = _number(now[key]) + unit if now.has(key) else "нет"
+	if not next.is_empty() and next.get(key) != now.get(key):
+		if now.has(key):
+			value = _number(now[key])
+		value += " → %s%s" % [_number(next[key]), unit]
+	return "%s %s" % [title, value]
+
+
 func _fill_card(tower: RefCounted) -> void:
 	var sim: RefCounted = main.sim
 	var family: Dictionary = main.balance["towers"][tower.type]
 	var now: Dictionary = sim.tower_stats(tower)
 	var cost: int = sim.next_cost(tower)
-	var choosing: bool = tower.level == 4 and cost >= 0
-	var next: Dictionary = family["levels"][tower.level] if cost >= 0 and tower.level < 4 else {}
+	var levels: int = (family["levels"] as Array).size()
+	var choosing: bool = tower.level == levels and cost >= 0
+	var next: Dictionary = family["levels"][tower.level] if cost >= 0 and tower.level < levels else {}
 	var title: String = "%s · уровень %s" % [SHORT_NAMES[tower.type], ROMAN[tower.level - 1]]
 	if tower.branch != "":
 		title = "%s · %s" % [SHORT_NAMES[tower.type], now["name"]]
@@ -478,8 +531,16 @@ func _fill_card(tower: RefCounted) -> void:
 	if not next.is_empty():
 		health += " → %d" % int(next["hp"])
 	card_health.text = health
-	var lines: Array[String] = [_stat("Урон", now, next, "damage"),
-		_stat("Дальность", now, next, "range"), _stat("Выстр./с", now, next, "rate")]
+	var road: bool = family.get("on_road", false)
+	var lines: Array[String] = []
+	if road:
+		lines.assign([_road_stat("Оглушение", now, next, "stun", " с"),
+			_road_stat("Урон", now, next, "damage"), _road_stat("Целей", now, next, "targets"),
+			_road_stat("Дальность", now, next, "range"),
+			_road_stat("Ударов/с", now, next, "rate")])
+	else:
+		lines.assign([_stat("Урон", now, next, "damage"),
+			_stat("Дальность", now, next, "range"), _stat("Выстр./с", now, next, "rate")])
 	if now.has("radius"):
 		lines.append(_stat("Радиус", now, next, "radius"))
 	card_stats.text = "\n".join(PackedStringArray(lines))
@@ -499,7 +560,11 @@ func _fill_card(tower: RefCounted) -> void:
 	var linked: bool = sim.hero.alive and sim.link_target_id == tower.id
 	link_button.disabled = not sim.hero.alive
 	link_button.text = "Разорвать" if linked else "Связать"
-	if not sim.hero.alive:
+	# С заставой страж не связывается.
+	link_button.visible = not road
+	if road:
+		card_status.text = ""
+	elif not sim.hero.alive:
 		card_status.text = "Страж пал"
 	elif linked:
 		card_status.text = "Связь активна" if sim.link_active else "Страж идёт к башне"

@@ -90,6 +90,12 @@ func mission_keys(balance: Dictionary, mission_id: String) -> Array[String]:
 		for level: String in levels:
 			keys.append("towers/%s_%s_base" % [type, level])
 			keys.append("towers/%s_%s_weapon" % [type, level])
+	# Застава: один лист на уровень и ось дороги.
+	for type: String in mission.get("road_towers", []):
+		var levels: int = (balance["towers"][type]["levels"] as Array).size()
+		for level in range(1, mini(max_level, levels) + 1):
+			for axis: String in ["x", "y"]:
+				keys.append("towers/%s_%d_%s" % [type, level, axis])
 	return keys
 
 

@@ -98,15 +98,18 @@ func draw_lane_names(canvas: CanvasItem) -> void:
 func _draw_highlights(iso: RefCounted) -> void:
 	var tower: RefCounted = main.sim.find_tower(main.ui_state.get("selected_tower_id", -1))
 	if tower != null:
-		var reach: float = main.sim.tower_stats(tower)["range"]
-		_draw_range(iso, Vector2(tower.cell), reach, Color("f2e9d8"))
+		# У заставы I уровня дальности нет.
+		var reach: float = main.sim.tower_stats(tower).get("range", 0.0)
+		if reach > 0.0:
+			_draw_range(iso, Vector2(tower.cell), reach, Color("f2e9d8"))
 		_draw_cell(iso, Vector2(tower.cell), Color("fff3d0"))
 	var menu: Variant = main.ui_state.get("menu_cell")
 	var preview: Dictionary = main.ui_state.get("build_preview", {})
 	if not preview.is_empty():
 		var cell := Vector2(preview["cell"] as Vector2i)
 		var color: Color = Color("9df07f") if preview["ok"] else Color("ff6a55")
-		_draw_range(iso, cell, preview["range"], color)
+		if preview["range"] > 0.0:
+			_draw_range(iso, cell, preview["range"], color)
 		_draw_cell(iso, cell, color)
 	elif menu != null:
 		_draw_cell(iso, Vector2(menu as Vector2i), Color("fff3d0"))

@@ -15,6 +15,7 @@ Blender как модуль Python. Проверено: Python 3.13, bpy 5.3.1, 
     PY=/tmp/bl/v/bin/python
     $PY art/units.py [guardian infantry]        # ~1.5 мин на фигуру
     $PY art/towers.py [crossbow_1 crossbow_4]   # ~30 с на уровень
+    $PY art/barrier.py [barrier_1_x ...]        # застава и значок, ~1 мин
     $PY art/maps.py [bridges_south ...]         # стены (~10 с) + карта (~5 мин)
     $PY art/maps.py --walls | --map             # только стены или только карта
 
@@ -29,6 +30,8 @@ Blender как модуль Python. Проверено: Python 3.13, bpy 5.3.1, 
 - `units.py` — скелет `Humanoid`, позы и анимации; новый вид: функция
   `build_<вид>` и запись в `UNITS`.
 - `towers.py` — основание + орудие; новая башня: две функции и запись в `TOWERS`.
+- `barrier.py` — застава (ворота поперёк дороги), уровни 1–3, оси `x` и `y`;
+  `--icons` — только значок `icons/tower_barrier`.
 - `maps.py` — карта любой миссии из `data/balance.json`, стены и ворота.
 
 ## assets/atlas.json
@@ -41,6 +44,8 @@ Blender как модуль Python. Проверено: Python 3.13, bpy 5.3.1, 
   в клетках поля (0 = +x, вправо-вниз), столбцы — `anims: {имя: [первый, число]}`.
 - Башни: `_base` и `_weapon` рисуются в одной точке; у орудия 16 строк
   (то же правило с TAU / 16), `muzzle_lift` — высота выстрела, пиксели игры.
+- Застава: `towers/barrier_<уровень>_<x|y>`, ось — направление дороги; одна
+  строка, столбцы `closed` и `open`; `muzzle_lift` — высота середины створки.
 - Карта: `anchor` — пиксель центра клетки (0, 0).
 - Ворота: дальний столб `gate+(0,-0.5)`, арка `gate_N` в `gate`, ближний столб
   `gate+(0,+0.5)`; `gate_0` целые, `gate_3` разбитые.

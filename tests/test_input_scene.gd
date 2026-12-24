@@ -14,6 +14,9 @@ const GROUND := Vector2i(5, 4)
 const GROUND_2 := Vector2i(6, 3)
 const ROAD_2 := Vector2i(7, 2)
 const ROAD_3 := Vector2i(10, 4)
+# Края дороги: здесь застава недопустима, тап сразу ведёт героя.
+const EDGE := Vector2i(3, 6)
+const EDGE_2 := Vector2i(1, 2)
 # Свободная земля в стороне от меню паузы.
 const SIDE := Vector2i(1, 6)
 
@@ -139,20 +142,20 @@ func test_orders_touch_and_mouse() -> void:
 	await _start()
 	main.hold = true
 	for touch: bool in [true, false]:
-		# Тап по дороге без выбора: идёт активный герой.
-		_tap(_at(ROAD), touch)
-		assert_eq(_hero_target(), Vector2(ROAD), "приказ, касание=%s" % touch)
+		# Тап по краю дороги без выбора: идёт активный герой.
+		_tap(_at(EDGE), touch)
+		assert_eq(_hero_target(), Vector2(EDGE), "приказ, касание=%s" % touch)
 		assert_true(main.battle_input.marker["ok"], "маркер приказа")
-		_tap(_at(ROAD_2), touch)
-		assert_eq(_hero_target(), Vector2(ROAD_2), "повторный приказ, касание=%s" % touch)
+		_tap(_at(EDGE_2), touch)
+		assert_eq(_hero_target(), Vector2(EDGE_2), "повторный приказ, касание=%s" % touch)
 		_tap(_at(WALL), touch)
-		assert_eq(_hero_target(), Vector2(ROAD_2), "стена не меняет приказ")
+		assert_eq(_hero_target(), Vector2(EDGE_2), "стена не меняет приказ")
 		assert_false(main.battle_input.marker["ok"], "крестик")
 		assert_eq(main.battle_input.marker["text"], "Стена")
 		# Трава без выбора героя — меню стройки, а не приказ.
 		_tap(_at(GROUND), touch)
 		assert_eq(_menu_cell(), GROUND)
-		assert_eq(_hero_target(), Vector2(ROAD_2), "трава не двигает стража")
+		assert_eq(_hero_target(), Vector2(EDGE_2), "трава не двигает стража")
 		main.battle_input.cancel_build()
 		# Герой, затем точка: годится и трава.
 		_tap(_hero_at_screen(), touch)
@@ -163,25 +166,25 @@ func test_orders_touch_and_mouse() -> void:
 		assert_eq(_menu_cell(), null)
 
 	# Действие по отпусканию; сдвиг дальше 14 px не с героя приказом не считается.
-	_touch(_at(ROAD), true)
+	_touch(_at(EDGE), true)
 	assert_eq(_hero_target(), Vector2(GROUND), "по нажатию ничего")
-	_drag(_at(ROAD) + Vector2(20, 0))
-	_touch(_at(ROAD) + Vector2(20, 0), false)
+	_drag(_at(EDGE) + Vector2(20, 0))
+	_touch(_at(EDGE) + Vector2(20, 0), false)
 	assert_eq(_hero_target(), Vector2(GROUND), "сдвиг пальца")
-	_mouse(_at(ROAD), true)
-	_move(_at(ROAD) + Vector2(20, 0))
-	_mouse(_at(ROAD) + Vector2(20, 0), false)
+	_mouse(_at(EDGE), true)
+	_move(_at(EDGE) + Vector2(20, 0))
+	_mouse(_at(EDGE) + Vector2(20, 0), false)
 	assert_eq(_hero_target(), Vector2(GROUND), "сдвиг мыши")
 	# Меньше порога — обычный тап.
-	_touch(_at(ROAD), true)
-	_drag(_at(ROAD) + Vector2(10, 0))
-	_touch(_at(ROAD) + Vector2(10, 0), false)
-	assert_eq(_hero_target(), Vector2(ROAD), "дрожь пальца — всё ещё тап")
+	_touch(_at(EDGE), true)
+	_drag(_at(EDGE) + Vector2(10, 0))
+	_touch(_at(EDGE) + Vector2(10, 0), false)
+	assert_eq(_hero_target(), Vector2(EDGE), "дрожь пальца — всё ещё тап")
 
 	# Второй палец игнорируется.
-	_touch(_at(ROAD_2), true, 1)
-	_touch(_at(ROAD_2), false, 1)
-	assert_eq(_hero_target(), Vector2(ROAD), "второй палец")
+	_touch(_at(EDGE_2), true, 1)
+	_touch(_at(EDGE_2), false, 1)
+	assert_eq(_hero_target(), Vector2(EDGE), "второй палец")
 	await _stop()
 
 
@@ -198,7 +201,7 @@ func test_one_action_per_press() -> void:
 		assert_eq(_preview_cell(), BUILD, "первый тап по кнопке — предпросмотр")
 		assert_eq(main.sim.towers.size(), 0, "один тап не строит")
 		assert_eq(_hero_target(), before, "кнопка не двигает стража")
-		_tap(_at(ROAD), touch)
+		_tap(_at(EDGE), touch)
 		assert_eq(_menu_cell(), null, "тап мимо закрывает меню")
 		assert_eq(_hero_target(), before, "закрытие меню не двигает стража")
 	assert_eq(pressed[0], 2, "по одному срабатыванию кнопки")
@@ -232,7 +235,7 @@ func test_build_touch() -> void:
 
 	# Тап по дороге при открытом меню: только закрыть.
 	var state: Variant = Helpers.snapshot(main.sim)
-	_tap(_at(ROAD), true)
+	_tap(_at(EDGE), true)
 	await _frames(2)
 	assert_eq(Helpers.snapshot(main.sim), state, "тап на дорогу")
 	assert_eq(_menu_cell(), null)
@@ -380,7 +383,7 @@ func test_dead_hero() -> void:
 	await _start()
 	main.hold = true
 	main.sim.resolve_damage([Helpers.hit("hero", 0, 9999.0)])
-	_tap(_at(ROAD), true)
+	_tap(_at(EDGE), true)
 	assert_true(main.sim.hero.path.is_empty())
 	assert_eq(main.battle_input.marker["text"], "Страж пал")
 	_tap(_at(BUILD), true)
@@ -584,3 +587,87 @@ func test_speed_does_not_change_outcome() -> void:
 	normal.erase("frames")
 	fast.erase("frames")
 	assert_eq(fast, normal)
+
+
+func test_road_menu_builds_barrier() -> void:
+	for touch: bool in [true, false]:
+		await _start()
+		main.hold = true
+		var menu: Control = main.field_menu
+		var first: Dictionary = main.balance["towers"]["barrier"]["levels"][0]
+		var second: Dictionary = main.balance["towers"]["barrier"]["levels"][1]
+		var cost: int = first["cost"]
+		var button: Button = menu.road_buttons["barrier"]
+		main.sim.gold = 1000
+		var start: Vector2 = _hero_target()
+		_tap(_at(ROAD), touch)
+		await _frames(2)
+		assert_eq(_menu_cell(), ROAD)
+		assert_eq(_hero_target(), start, "тап по дороге только открывает меню")
+		assert_true(button.visible and menu.here_button.visible)
+		assert_false(_build_button().visible, "на дороге башен нет")
+		for each: Button in [button, menu.here_button]:
+			var size: Vector2 = each.get_global_rect().size
+			assert_true(size.x >= 72.0 and size.y >= 72.0, "кнопка %s" % size)
+		assert_false(button.get_global_rect().intersects(menu.here_button.get_global_rect()))
+		await _press_button(button, touch)
+		assert_eq(main.sim.towers.size(), 0, "первый тап — предпросмотр")
+		assert_eq(main.ui_state["build_preview"]["range"], 0.0, "у I уровня дальности нет")
+		assert_eq(menu.info_title.text, "Застава")
+		assert_eq(menu.info_stats.text, "Оглушает на %s с\nНажмите ещё раз: построить" % menu._number(first["stun"]))
+		await _press_button(button, touch)
+		assert_eq(main.sim.towers.size(), 1)
+		assert_eq(main.sim.gold, 1000 - cost)
+
+		# Карточка: «было → станет» и без «Связать».
+		_tap(_at(ROAD), touch)
+		await _frames(2)
+		assert_eq(_selected(), main.sim.towers[0].id)
+		assert_false(menu.link_button.visible)
+		assert_eq(menu.card_stats.text,
+			"Оглушение %s → %s с\nУрон нет → %s\nЦелей нет → %s\nДальность нет → %s\nУдаров/с нет → %s" % [
+				first["stun"], second["stun"], second["damage"], second["targets"], second["range"],
+				second["rate"]].map(menu._number))
+		await _press_button(menu.upgrade_button, touch)
+		await _press_button(menu.upgrade_button, touch)
+		assert_eq(main.sim.towers[0].level, 2, "предел миссии")
+		assert_eq(menu.upgrade_button.text, "Макс. уровень")
+
+		# Вторая застава и «2 из 2».
+		main.battle_input.close_card()
+		main.sim.build(ROAD_2, "barrier")
+		_tap(_at(ROAD_3), touch)
+		await _frames(2)
+		assert_eq(button.note, "2 из 2")
+		await _press_button(button, touch)
+		await _press_button(button, touch)
+		assert_eq(main.sim.towers.size(), 2)
+		assert_eq(main.battle_input.marker["text"], "Уже две заставы")
+		# «Сюда» ведёт на клетку меню.
+		await _press_button(menu.here_button, touch)
+		assert_eq(_hero_target(), Vector2(ROAD_3))
+		assert_eq(_menu_cell(), null)
+		await _stop()
+
+
+func test_road_tap_leads_when_armed_or_at_edge() -> void:
+	await _start()
+	main.hold = true
+	_tap(_hero_at_screen(), true)
+	_tap(_at(ROAD), true)
+	assert_eq(_hero_target(), Vector2(ROAD), "ждал точку — идёт сразу")
+	assert_eq(_menu_cell(), null)
+	_tap(_at(EDGE), true)
+	assert_eq(_hero_target(), Vector2(EDGE), "край дороги ведёт сразу")
+	assert_eq(_menu_cell(), null)
+	# Страж, посланный на заставу, просто идёт на её клетку.
+	main.sim.gold = 1000
+	main.sim.build(ROAD_2, "barrier")
+	await _frames(2)
+	_tap(_hero_at_screen(), true)
+	_tap(_at(ROAD_2), true)
+	assert_eq(_hero_target(), Vector2(ROAD_2))
+	assert_eq(main.sim.link_target_id, -1, "с заставой не связываются")
+	var plan: Dictionary = main.battle_input._plan(_at(ROAD_2), 0)
+	assert_eq(plan["kind"], "move", "перетаскивание на заставу — просто идти")
+	await _stop()

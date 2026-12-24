@@ -200,6 +200,14 @@ func _show() -> void:
 	var several: bool = sim.map.lane_count() > 1
 	await _frame("01_ready")
 
+	# Меню на дороге: застава и «сюда».
+	var road: Vector2i = _road_spot(5)
+	sim.gold = 150
+	main.battle_input.open_build(road)
+	main.battle_input.choose_type("barrier")
+	await _frame("02_road_menu")
+	main.battle_input.cancel_build()
+
 	# Хватает на часть башен: видно и доступные, и недоступные.
 	sim.gold = 150
 	var types: Array = sim.mission["towers"]
@@ -221,6 +229,8 @@ func _show() -> void:
 		built.append(id)
 		if not several and built.size() == 2:
 			break
+	var barrier: int = sim.build(road, "barrier")["tower_id"]
+	sim.upgrade(barrier)
 	sim.gold = 200
 	# Стрелок и инженер расходятся по своим местам, чтобы в кадре были все.
 	var posts: Array[Vector2i] = [Vector2i(5, 3), Vector2i(5, 5)]
@@ -237,6 +247,9 @@ func _show() -> void:
 		sim.spawn_enemy("knight", 6.0, 1)
 	_advance(1.4)
 	await _frame("03_battle")
+	main.ui_state["selected_tower_id"] = barrier
+	await _frame("03_barrier_card")
+	main.ui_state["selected_tower_id"] = -1
 	# Подряд идущие кадры: ходьба, удары и эффекты.
 	for i in range(4):
 		_advance(0.1)
@@ -282,6 +295,16 @@ func _show() -> void:
 		sim.towers.size(), RenderingServer.get_rendering_info(
 			RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) / 1048576.0])
 	get_tree().quit(0)
+
+
+# Клетка дороги линии 0 под заставу: первая годная от dist к воротам.
+func _road_spot(dist: int) -> Vector2i:
+	var sim: RefCounted = main.sim
+	for at in range(dist, int(sim.map.lane_length(0))):
+		var cell := Vector2i(sim.map.pos_at(at, 0).round())
+		if sim.tower_system.place_reason(sim, cell, "barrier") == "":
+			return cell
+	return Vector2i(-1, -1)
 
 
 # Свободные клетки, откуда видно больше всего дороги; не вплотную друг к другу.

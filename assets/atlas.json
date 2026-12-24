@@ -752,6 +752,168 @@
   "muzzle_lift": 44.8,
   "file": "towers/ballista_siege_weapon.png"
  },
+ "towers/barrier_1_x": {
+  "frame": [
+   137,
+   150
+  ],
+  "anchor": [
+   63,
+   108
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 1,
+  "anims": {
+   "closed": [
+    0,
+    1
+   ],
+   "open": [
+    1,
+    1
+   ]
+  },
+  "family": "barrier",
+  "level": 1,
+  "muzzle_lift": 15.2,
+  "file": "towers/barrier_1_x.png"
+ },
+ "towers/barrier_1_y": {
+  "frame": [
+   144,
+   156
+  ],
+  "anchor": [
+   70,
+   108
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 1,
+  "anims": {
+   "closed": [
+    0,
+    1
+   ],
+   "open": [
+    1,
+    1
+   ]
+  },
+  "family": "barrier",
+  "level": 1,
+  "muzzle_lift": 15.2,
+  "file": "towers/barrier_1_y.png"
+ },
+ "towers/barrier_2_x": {
+  "frame": [
+   137,
+   155
+  ],
+  "anchor": [
+   63,
+   113
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 1,
+  "anims": {
+   "closed": [
+    0,
+    1
+   ],
+   "open": [
+    1,
+    1
+   ]
+  },
+  "family": "barrier",
+  "level": 2,
+  "muzzle_lift": 15.2,
+  "file": "towers/barrier_2_x.png"
+ },
+ "towers/barrier_2_y": {
+  "frame": [
+   147,
+   161
+  ],
+  "anchor": [
+   73,
+   113
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 1,
+  "anims": {
+   "closed": [
+    0,
+    1
+   ],
+   "open": [
+    1,
+    1
+   ]
+  },
+  "family": "barrier",
+  "level": 2,
+  "muzzle_lift": 15.2,
+  "file": "towers/barrier_2_y.png"
+ },
+ "towers/barrier_3_x": {
+  "frame": [
+   140,
+   179
+  ],
+  "anchor": [
+   63,
+   137
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 1,
+  "anims": {
+   "closed": [
+    0,
+    1
+   ],
+   "open": [
+    1,
+    1
+   ]
+  },
+  "family": "barrier",
+  "level": 3,
+  "muzzle_lift": 15.2,
+  "file": "towers/barrier_3_x.png"
+ },
+ "towers/barrier_3_y": {
+  "frame": [
+   151,
+   185
+  ],
+  "anchor": [
+   77,
+   137
+  ],
+  "scale": 0.5,
+  "columns": 2,
+  "directions": 1,
+  "anims": {
+   "closed": [
+    0,
+    1
+   ],
+   "open": [
+    1,
+    1
+   ]
+  },
+  "family": "barrier",
+  "level": 3,
+  "muzzle_lift": 15.2,
+  "file": "towers/barrier_3_y.png"
+ },
  "towers/catapult_1_base": {
   "frame": [
    163,

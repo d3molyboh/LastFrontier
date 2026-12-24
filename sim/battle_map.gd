@@ -135,6 +135,12 @@ func nearest_on_lane(from: Vector2, lane: int) -> Dictionary:
 	return {"pos": best, "dist": best_dist}
 
 
+# Сколько пройти по линии до клетки дороги; -1, если клетка не на этой линии.
+func cell_dist(cell: Vector2i, lane: int) -> float:
+	var point: Dictionary = nearest_on_lane(Vector2(cell), lane)
+	return point["dist"] if (point["pos"] as Vector2).distance_to(Vector2(cell)) < 0.001 else -1.0
+
+
 # Точки пути стража (и идущих по клеткам врагов) от произвольной позиции до клетки;
 # пусто, если дойти нельзя.
 func hero_path(from: Vector2, cell: Vector2i) -> Array[Vector2]:

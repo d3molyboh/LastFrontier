@@ -1,7 +1,8 @@
 # Прогоны миссий главы ботом.
 # godot --headless --path . -s tools/chapter_runs.gd -- [--mission=id] [--plan=имя|all]
 #   [--hero=имя|all] [--branch=ветка,...] [--items=a,b] [--level=1] [--set=путь=число ...]
-#   [--table] [--verbose]
+#   [--table] [--verbose] [--barriers]
+# --barriers: бот ещё и ставит заставы на дороге.
 # --table: все планы и все стражи одной миссии.
 extends SceneTree
 
@@ -24,6 +25,7 @@ func _run(args: PackedStringArray) -> int:
 	var level: int = 1
 	var table: bool = false
 	var verbose: bool = false
+	var barriers: bool = false
 	var balance: Dictionary = Balance.load_balance()
 	for arg in args:
 		var parts: PackedStringArray = arg.split("=", true, 1)
@@ -46,6 +48,8 @@ func _run(args: PackedStringArray) -> int:
 					return _error("Неверный --set: %s" % value)
 			"--table":
 				table = true
+			"--barriers":
+				barriers = true
 			"--verbose":
 				verbose = true
 			_:
@@ -62,14 +66,16 @@ func _run(args: PackedStringArray) -> int:
 		return _error("Нет плана или тактики стража: %s %s" % [plan, guard])
 
 	var chosen: Dictionary = ChapterBot.new(balance, "mixed", "idle", Array(branches)).branches
-	print("Миссия: %s, уровень: %d, предметы: %s, ветки: %s" % [mission_id, level,
-		"-" if items.is_empty() else ",".join(items), ",".join(PackedStringArray(chosen.values()))])
+	print("Миссия: %s, уровень: %d, предметы: %s, ветки: %s, заставы: %s" % [mission_id, level,
+		"-" if items.is_empty() else ",".join(items), ",".join(PackedStringArray(chosen.values())),
+		"да" if barriers else "нет"])
 	print(ROW % ["план", "страж", "исход", "врата", "герой/HP", "потер", "золото", "макс",
 		"V волна", "время"])
 	for p: String in plans:
 		for g: String in guards:
 			var result: Dictionary = ChapterBot.run(balance, {"mission": mission_id, "plan": p,
-				"hero": g, "level": level, "items": Array(items), "branches": Array(branches)})
+				"hero": g, "level": level, "items": Array(items), "branches": Array(branches),
+				"barriers": barriers})
 			if result.is_empty():
 				return _error("Бой не закончился: %s %s" % [p, g])
 			var outcome: String = "победа" if result["result"] == "victory" \

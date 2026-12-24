@@ -1,6 +1,7 @@
 # Бот миссий главы: план покупок и поведение героев. Без SceneTree: действует только
 # командами sim (build, upgrade, link, move_hero, use_ability, start_wave).
 # Тактика (--hero) задаёт стража; стрелок и инженер играют одинаково при любой.
+# Заставы (--barriers): первая после двух башен, вторая после четырёх, сразу до II.
 # Случайности нет: одинаковые входы дают одинаковый бой.
 extends RefCounted
 
@@ -24,6 +25,7 @@ const SHY_RADIUS: float = 2.0
 
 var plan: String
 var guard: String
+var barriers: bool = false
 # Семейство башни: выбранная ветка V.
 var branches: Dictionary = {}
 
@@ -49,6 +51,9 @@ func _init(balance: Dictionary, p_plan: String, p_guard: String,
 	guard = p_guard
 	for family: String in balance["towers"]:
 		var names: Array = balance["towers"][family]["branches"].keys()
+		# У заставы веток нет.
+		if names.is_empty():
+			continue
 		branches[family] = names[0]
 		for name: String in p_branches:
 			if name in names:
@@ -60,6 +65,7 @@ static func run(balance: Dictionary, config: Dictionary) -> Dictionary:
 	var sim := BattleSim.new(balance, int(config.get("level", 1)), "chapter_runs",
 			config["mission"], config.get("items", []))
 	var bot: RefCounted = new(balance, config["plan"], config["hero"], config.get("branches", []))
+	bot.barriers = config.get("barriers", false)
 	for i in range(MAX_STEPS):
 		bot.tick(sim)
 		sim.step()
@@ -106,25 +112,75 @@ func tick(sim: BattleSim) -> void:
 
 # Одна покупка по плану; false — копим или покупать нечего.
 func _shop(sim: BattleSim) -> bool:
-	var next: Dictionary = _next_purchase(sim)
+	var next: Dictionary = _barrier_purchase(sim) if barriers else {}
+	if next.is_empty():
+		next = _next_purchase(sim)
 	if next.is_empty():
 		return false
 	var gold: int = sim.gold
 	if next.has("type"):
-		var cell: Vector2i = _best_cell(sim, next["type"])
+		var road: bool = sim.tower_system.on_road(sim, next["type"])
+		var cell: Vector2i = _barrier_cell(sim, next["type"]) if road \
+				else _best_cell(sim, next["type"])
 		if cell.x < 0 or not sim.build(cell, next["type"])["ok"]:
 			return false
-		max_level = maxi(max_level, 1)
+		if not road:
+			max_level = maxi(max_level, 1)
 	else:
 		var tower: RefCounted = sim.find_tower(next["up"])
 		var branch: String = branches[tower.type] if tower.level == 4 else ""
 		if not sim.upgrade(tower.id, branch)["ok"]:
 			return false
-		max_level = maxi(max_level, tower.level)
+		if not sim.tower_system.on_road(sim, tower.type):
+			max_level = maxi(max_level, tower.level)
 		if tower.level == 5 and v_wave == 0:
 			v_wave = sim.wave_index + 1
 	spent += gold - sim.gold
 	return true
+
+
+# Застава вне плана: {} — очередь плана башен.
+func _barrier_purchase(sim: BattleSim) -> Dictionary:
+	var towers: int = _towers(sim).size()
+	for type: String in sim.mission.get("road_towers", []):
+		for tower: RefCounted in sim.towers:
+			if tower.type == type and tower.level < 2 and sim.next_cost(tower) >= 0:
+				return {"up": tower.id}
+		var built: int = sim.tower_system.count(sim, type)
+		if built < int(sim.balance["towers"][type]["max_count"]) and towers >= 2 * built + 2 \
+				and _barrier_cell(sim, type).x >= 0:
+			return {"type": type}
+	return {}
+
+
+# Клетка дороги под наибольшим числом башен; дальше от другой заставы и ближе к воротам.
+func _barrier_cell(sim: BattleSim, type: String) -> Vector2i:
+	var best := Vector2i(-1, -1)
+	var best_score: float = -INF
+	for y in range(sim.map.height):
+		for x in range(sim.map.width):
+			var cell := Vector2i(x, y)
+			if sim.tower_system.place_reason(sim, cell, type) != "":
+				continue
+			var from := Vector2(cell)
+			var score: float = float(_cover(sim, cell))
+			for lane in range(sim.map.lane_count()):
+				var at: float = sim.map.cell_dist(cell, lane)
+				if at >= 0.0:
+					score += 0.5 + 0.3 * at / sim.map.lane_length(lane)
+			for tower: RefCounted in sim.towers:
+				if tower.type == type and from.distance_to(Vector2(tower.cell)) < 3.0:
+					score -= 2.0
+			if score > best_score + EPS:
+				best = cell
+				best_score = score
+	return best
+
+
+# Башни без дорожных построек.
+func _towers(sim: BattleSim) -> Array:
+	return sim.towers.filter(func(t: RefCounted) -> bool:
+		return not sim.tower_system.on_road(sim, t.type))
 
 
 # {"type": семейство} — постройка, {"up": id} — улучшение, {} — нечего.
@@ -141,7 +197,8 @@ func _next_purchase(sim: BattleSim) -> Dictionary:
 
 # base башен до III, ещё одна до III, затем по одной до V; после всех V — снова.
 func _plan_grow(sim: BattleSim, types: Array, base: int) -> Dictionary:
-	var count: int = sim.towers.size()
+	var towers: Array = _towers(sim)
+	var count: int = towers.size()
 	if count < base:
 		return _build(sim, types, count)
 	var low: RefCounted = _lowest(sim, 3)
@@ -149,7 +206,7 @@ func _plan_grow(sim: BattleSim, types: Array, base: int) -> Dictionary:
 		return {"up": low.id}
 	if count < base + 1:
 		return _build(sim, types, count)
-	for tower: RefCounted in sim.towers:
+	for tower: RefCounted in towers:
 		if sim.next_cost(tower) >= 0:
 			return {"up": tower.id}
 	return _build(sim, types, count)
@@ -158,8 +215,9 @@ func _plan_grow(sim: BattleSim, types: Array, base: int) -> Dictionary:
 # Много башен: пока есть две первого уровня, одна улучшается до II.
 func _plan_wide(sim: BattleSim) -> Dictionary:
 	var types: Array = ["crossbow", "ballista", "crossbow", "catapult"]
-	var count: int = sim.towers.size()
-	var fresh: Array = sim.towers.filter(func(t: RefCounted) -> bool: return t.level == 1)
+	var towers: Array = _towers(sim)
+	var count: int = towers.size()
+	var fresh: Array = towers.filter(func(t: RefCounted) -> bool: return t.level == 1)
 	if count < WIDE_LIMIT and (count < 3 or fresh.size() < 2):
 		return _build(sim, types, count)
 	var low: RefCounted = _lowest(sim, 2)
@@ -171,14 +229,15 @@ func _plan_wide(sim: BattleSim) -> Dictionary:
 # Баллиста до III, катапульта, затем обе по очереди до V; после — следующая.
 func _plan_tall(sim: BattleSim) -> Dictionary:
 	var types: Array = ["ballista", "catapult"]
-	var count: int = sim.towers.size()
+	var towers: Array = _towers(sim)
+	var count: int = towers.size()
 	if count == 0:
 		return _build(sim, types, 0)
-	if count == 1 and sim.towers[0].level < 3 and sim.next_cost(sim.towers[0]) >= 0:
-		return {"up": sim.towers[0].id}
+	if count == 1 and towers[0].level < 3 and sim.next_cost(towers[0]) >= 0:
+		return {"up": towers[0].id}
 	if count < 2:
 		return _build(sim, types, count)
-	for tower: RefCounted in sim.towers:
+	for tower: RefCounted in towers:
 		if sim.next_cost(tower) >= 0:
 			return {"up": tower.id}
 	return _build(sim, types, count)
@@ -194,7 +253,7 @@ func _build(sim: BattleSim, types: Array, count: int) -> Dictionary:
 # Самая низкая (затем ранняя) башня ниже уровня limit.
 func _lowest(sim: BattleSim, limit: int) -> RefCounted:
 	var best: RefCounted = null
-	for tower: RefCounted in sim.towers:
+	for tower: RefCounted in _towers(sim):
 		if tower.level < limit and sim.next_cost(tower) >= 0 \
 				and (best == null or tower.level < best.level):
 			best = tower
@@ -328,10 +387,10 @@ func _link_strongest(sim: BattleSim, urgent: RefCounted) -> void:
 		_intercept(sim, urgent)
 		_link_here(sim)
 		return
-	var tower: RefCounted = _strongest(sim, sim.towers)
+	var tower: RefCounted = _strongest(sim, _towers(sim))
 	var ram: RefCounted = _ram(sim)
 	if ram != null:
-		var reaching: Array = sim.towers.filter(func(t: RefCounted) -> bool:
+		var reaching: Array = _towers(sim).filter(func(t: RefCounted) -> bool:
 			return ram.pos.distance_to(Vector2(t.cell)) <= float(sim.tower_stats(t)["range"]))
 		var ballistas: Array = reaching.filter(func(t: RefCounted) -> bool:
 			return t.type == "ballista")
@@ -383,7 +442,7 @@ func _strongest(sim: BattleSim, towers: Array) -> RefCounted:
 func _link_here(sim: BattleSim) -> void:
 	if sim.hero.moving or sim.link_active:
 		return
-	var near: Array = sim.towers.filter(func(t: RefCounted) -> bool:
+	var near: Array = _towers(sim).filter(func(t: RefCounted) -> bool:
 		return sim.hero.pos.distance_to(Vector2(t.cell)) <= float(sim.stats["link_radius"]) + EPS)
 	var tower: RefCounted = _strongest(sim, near)
 	if tower != null:
@@ -444,7 +503,7 @@ func _intercept(sim: BattleSim, enemy: RefCounted) -> void:
 
 func _cover(sim: BattleSim, cell: Vector2i) -> int:
 	var count: int = 0
-	for tower: RefCounted in sim.towers:
+	for tower: RefCounted in _towers(sim):
 		if Vector2(cell).distance_to(Vector2(tower.cell)) <= float(sim.tower_stats(tower)["range"]):
 			count += 1
 	return count

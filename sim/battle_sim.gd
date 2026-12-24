@@ -169,6 +169,7 @@ func step() -> void:
 	apply_queue(queue)
 	# После урона: щит и дым действуют ровно свою длительность.
 	Abilities.tick(self, DT)
+	EnemyAi.tick_stun(self, DT)
 
 
 # Шаги 6–8: урон и гибели, исход, конец волны.
