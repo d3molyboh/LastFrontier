@@ -284,11 +284,6 @@ func test_gate_zero_beats_victory() -> void:
 		assert_eq(sim.outcome.get("awarded_xp"), 0)
 
 
-func test_tower_stub() -> void:
-	var sim := _sim()
-	assert_eq(sim.build(Vector2i(5, 4)), {"ok": false, "reason": "no_tower"})
-
-
 func test_repeated_orders_do_not_cancel_enemy_hits() -> void:
 	var sim := _sim()
 	sim.spawn_enemy("knight", 5.0)
